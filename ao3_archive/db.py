@@ -1381,22 +1381,55 @@ class ArchiveDB:
     def update_scroll_progress(
         self, work_id: int, chapter_number: int, scroll_percent: float
     ) -> None:
-        """Persist exact mid-chapter scroll percentage (0..100) for cross-device resume."""
+        """Persist exact mid-chapter scroll percentage (0..100) for an actively visited work."""
         pct = max(0.0, min(100.0, float(scroll_percent)))
         now = utc_now_iso()
         with self.connect() as conn:
             conn.execute(
                 """
-                INSERT INTO reading_state (
-                    work_id, last_chapter_number, visit_count, last_read_at,
-                    marked_for_later_local, last_scroll_percent
-                ) VALUES (?, ?, 1, ?, 1, ?)
-                ON CONFLICT(work_id) DO UPDATE SET
-                    last_chapter_number = excluded.last_chapter_number,
-                    last_scroll_percent = excluded.last_scroll_percent,
-                    last_read_at = excluded.last_read_at
+                UPDATE reading_state
+                SET last_chapter_number = ?,
+                    last_scroll_percent = ?,
+                    last_read_at = ?
+                WHERE work_id = ? AND visit_count > 0
                 """,
-                (int(work_id), int(chapter_number), now, round(pct, 1)),
+                (int(chapter_number), round(pct, 1), now, int(work_id)),
+            )
+
+    def reset_work_reading_data(self, work_id: int) -> None:
+        """
+        Remove a work from reading history and reset all local user state
+        (chapter & scroll progress, read/later status, unread WIP baseline,
+        local kudos, bookmarks, and AO3 visited note) without deleting the
+        archived work or its chapters from the server.
+        """
+        wid = int(work_id)
+        with self.connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO reading_state (
+                    work_id, last_chapter_number, last_ao3_chapter_id,
+                    visit_count, last_read_at, marked_for_later_local,
+                    is_finished_reading, local_kudos, last_scroll_percent,
+                    last_read_chapters_count
+                ) VALUES (?, 1, NULL, 0, '', 1, 0, 0, 0.0, 0)
+                ON CONFLICT(work_id) DO UPDATE SET
+                    last_chapter_number = 1,
+                    last_ao3_chapter_id = NULL,
+                    visit_count = 0,
+                    last_read_at = '',
+                    marked_for_later_local = 1,
+                    is_finished_reading = 0,
+                    local_kudos = 0,
+                    last_scroll_percent = 0.0,
+                    last_read_chapters_count = 0
+                """,
+                (wid,),
+            )
+            conn.execute("DELETE FROM bookmarks WHERE work_id = ?", (wid,))
+            conn.execute(
+                "UPDATE works SET ao3_last_visited_text = '' WHERE work_id = ?",
+                (wid,),
             )
 
     def export_online_backup_bytes(self) -> bytes:

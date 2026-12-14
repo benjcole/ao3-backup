@@ -82,6 +82,13 @@
     </li>
 
     <li>
+      <form action="/works/{{ work.work_id }}/reset" method="post" onsubmit="if (!confirm('Remove this book from your reading history and reset all reading progress, kudos, and bookmarks? (The book itself stays saved on your server.)')) return false; window.__ao3SuppressProgressSave = true; return true;">
+        <input type="hidden" name="next" value="/works" />
+        <button type="submit" title="Clear reading history, chapter/scroll progress, kudos, and bookmarks while keeping the downloaded book">Reset History</button>
+      </form>
+    </li>
+
+    <li>
       <details class="download-menu">
         <summary>Download ▾</summary>
         <ul class="download-options">
@@ -449,7 +456,7 @@
   }
 
   function sendProgress(pct, useBeacon) {
-    if (isFullWork) return;
+    if (isFullWork || window.__ao3SuppressProgressSave) return;
     if (Math.abs(pct - lastSentPct) < 1.5 && !useBeacon) return;
     lastSentPct = pct;
     var payload = JSON.stringify({

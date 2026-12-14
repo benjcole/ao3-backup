@@ -737,6 +737,52 @@ class EndToEndArchiveTestCase(unittest.TestCase):
         self.assertEqual(info["already_archived"], 1)
         self.assertEqual(info["queued_count"], 1)
 
+        # 7. Remove from Reading History & Reset all per-book user state without deleting the book
+        self.db.give_local_kudos(1001)
+        self.db.save_bookmark(1001, notes="Temp note", bookmarker_tags="TempTag", is_rec=True)
+        self.db.toggle_marked_for_later_local(1001, False)
+
+        # Confirm it appears in Reading History with "Remove from History & Reset" button
+        st, _, hist_before = call_wsgi(self.app, "GET", "/readings", query="show=history")
+        self.assertEqual(st, 200)
+        self.assertIn(b'id="work_1001"', hist_before)
+        self.assertIn(b"Remove from History &amp; Reset", hist_before)
+
+        # Trigger reset
+        st, hdrs, _ = call_wsgi(
+            self.app,
+            "POST",
+            "/works/1001/reset",
+            form={"next": "/works/1001/chapters/2"},
+        )
+        self.assertEqual(st, 303)
+        # Redirects away from /works/1001 so it doesn't immediately record a new visit!
+        self.assertEqual(hdrs.get("Location"), "/readings?show=history")
+
+        # Late unload scroll beacon after reset must NOT resurrect visit_count or scroll_percent
+        call_wsgi(
+            self.app,
+            "POST",
+            "/api/works/1001/progress",
+            json_body={"chapter_number": 2, "scroll_percent": 77.0},
+        )
+
+        # Verify Reading History is now empty, all user state is reset, AND the book & chapters remain archived!
+        st, _, hist_after = call_wsgi(self.app, "GET", "/readings", query="show=history")
+        self.assertEqual(st, 200)
+        self.assertNotIn(b'id="work_1001"', hist_after)
+
+        reset_work = self.db.get_work(1001, include_chapters=True)
+        assert reset_work is not None
+        self.assertEqual(len(reset_work["chapters"]), 3)
+        self.assertIsNone(reset_work["bookmark"])
+        self.assertEqual(reset_work["ao3_last_visited_text"], "")
+        self.assertEqual(reset_work["reading"]["visit_count"], 0)
+        self.assertEqual(reset_work["reading"]["last_chapter_number"], 1)
+        self.assertEqual(reset_work["reading"]["last_scroll_percent"], 0.0)
+        self.assertEqual(reset_work["reading"]["local_kudos"], 0)
+        self.assertEqual(reset_work["reading"]["marked_for_later_local"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -165,6 +165,16 @@
           {% endif %}
         </form>
       </li>
+      {% if work.reading.visit_count > 0 or not work.reading.marked_for_later_local or work.reading.local_kudos or work.bookmark or work.ao3_last_visited_text %}
+      <li>
+        <form action="/works/{{ work.work_id }}/reset" method="post" onsubmit="return confirm('Remove this book from your reading history and reset all reading progress, kudos, and bookmarks? (The book itself stays saved on your server.)');">
+          <input type="hidden" name="next" value="{{ req.path }}{% if req.query_string %}?{{ req.query_string }}{% endif %}" />
+          <button type="submit" title="Remove from reading history and reset all local reading data without deleting the book">
+            {% if req.path == '/readings' and req.args.get('show') == 'history' %}Remove from History &amp; Reset{% else %}Reset History{% endif %}
+          </button>
+        </form>
+      </li>
+      {% endif %}
       <li><a href="/downloads/{{ work.work_id }}/{{ work.title | slug(work.work_id) }}.epub">EPUB</a></li>
     </ul>
   </div>

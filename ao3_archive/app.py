@@ -744,6 +744,18 @@ def create_app(
             msg = "Work marked as read (permanently kept in your local archive)."
         return redirect_with_flash(next_url, msg)
 
+    @web.route("/works/<int:work_id>/reset", methods=("POST",))
+    def work_reset_history(req: Request, work_id: str) -> Response:
+        wid = int(work_id)
+        next_url = req.form.get("next", "/readings?show=history")
+        if not next_url.startswith("/") or next_url.startswith(f"/works/{wid}"):
+            next_url = "/readings?show=history"
+        archive_db.reset_work_reading_data(wid)
+        return redirect_with_flash(
+            next_url,
+            "Removed from reading history and reset all local progress, kudos, and bookmarks for that work (the book itself remains saved in your archive).",
+        )
+
     @web.route("/works/<int:work_id>/bookmark", methods=("POST",))
     def work_save_bookmark(req: Request, work_id: str) -> Response:
         wid = int(work_id)
