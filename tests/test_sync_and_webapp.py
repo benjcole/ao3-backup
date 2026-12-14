@@ -13,7 +13,7 @@ from xml.etree import ElementTree as ET
 
 from ao3_archive.app import create_app, encode_ao3_tag
 from ao3_archive.db import ArchiveDB, WorkFilter
-from ao3_archive.parser import MarkedWorkStub, parse_work_html
+from ao3_archive.parser import ChapterIndexEntry, MarkedWorkStub, parse_work_html
 from ao3_archive.sync import SyncManager
 from config import Config
 from tests.test_parser import (
@@ -31,10 +31,47 @@ class FakeAO3Client:
         self.nav_index_overrides: dict[int, tuple[int, str]] = {}
         self.fail_work_ids: set[int] = set()
         self.fetched_work_ids: list[int] = []
+        self.fetched_single_chapters: list[tuple[int, int]] = []
         self.checked_index_ids: list[int] = []
+        self.marked_for_later_calls: int = 0
 
     def fetch_marked_for_later(self) -> tuple[list[MarkedWorkStub], int]:
+        self.marked_for_later_calls += 1
         return list(self.to_read_stubs), 0
+
+    def fetch_chapter_index_entries(self, work_id: int) -> list[ChapterIndexEntry]:
+        self.checked_index_ids.append(work_id)
+        if work_id not in self.works_payloads:
+            raise LookupError(f"Work {work_id} 404")
+        w = self.works_payloads[work_id]
+        return [
+            ChapterIndexEntry(
+                chapter_number=int(ch["chapter_number"]),
+                ao3_chapter_id=int(ch["ao3_chapter_id"]) if ch.get("ao3_chapter_id") else None,
+                title=str(ch.get("title") or ""),
+                published_at=str(ch.get("published_at") or w.get("updated_at") or ""),
+            )
+            for ch in (w.get("chapters") or [])
+        ]
+
+    def fetch_single_chapter(
+        self,
+        work_id: int,
+        ao3_chapter_id: int,
+        expected_chapter_number: int,
+        published_at: str = "",
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        self.fetched_single_chapters.append((work_id, ao3_chapter_id))
+        w = self.works_payloads[work_id]
+        for ch in w.get("chapters") or []:
+            if ch.get("ao3_chapter_id") == ao3_chapter_id:
+                # Simulate AO3 chapter > 1 page where work-level summary/start_notes are omitted
+                meta_only = dict(w, summary_html="", start_notes_html="", chapters=[ch])
+                ch_copy = dict(ch, chapter_number=expected_chapter_number)
+                if published_at:
+                    ch_copy["published_at"] = published_at
+                return meta_only, ch_copy
+        raise LookupError(f"Chapter {ao3_chapter_id} not found")
 
     def check_work_chapter_index(self, work_id: int) -> tuple[int, str]:
         self.checked_index_ids.append(work_id)
@@ -134,7 +171,8 @@ class EndToEndArchiveTestCase(unittest.TestCase):
         res1 = self.sync_mgr.run_sync(trigger_source="test", max_downloads=0)
         self.assertEqual(res1["status"], "completed")
         self.assertEqual(res1["downloaded_new"], 2)
-        self.assertEqual(self.fake_client.fetched_work_ids, [1001, 1002])
+        # Quick-wins-first ordering fetches 3,800-word #1002 ahead of 14,250-word #1001
+        self.assertEqual(self.fake_client.fetched_work_ids, [1002, 1001])
 
         # Run 2: nothing changed -> zero redundant work HTTP fetches!
         self.fake_client.fetched_work_ids.clear()
@@ -381,6 +419,11 @@ class EndToEndArchiveTestCase(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertIn(b'"status": "ok"', health_json)
 
+        for fav_path in ("/favicon.ico", "/static/favicon.svg"):
+            st, hdrs, fav_bytes = call_wsgi(self.app, "GET", fav_path)
+            self.assertEqual(st, 200, fav_path)
+            self.assertIn(b"<svg", fav_bytes)
+
         st, _, sync_page = call_wsgi(self.app, "GET", "/sync")
         self.assertEqual(st, 200)
         self.assertIn(b"Sync Next 1 Work", sync_page)
@@ -416,6 +459,116 @@ class EndToEndArchiveTestCase(unittest.TestCase):
         r3 = self.sync_mgr.run_sync(trigger_source="scheduled")
         self.assertEqual(r3["downloaded_new"], 1)
         self.assertIsNotNone(self.db.get_work(1001, include_chapters=False))
+
+    def test_quick_wins_ordering_cached_catchup_and_adaptive_schedule(self) -> None:
+        mega = parse_work_html(SAMPLE_MULTI_CHAPTER_WORK_HTML, 1001)
+        mega["words"] = 950_000
+        short = parse_work_html(SAMPLE_SINGLE_CHAPTER_WORK_HTML, 1002)
+        short["words"] = 12_000
+        self.fake_client.works_payloads = {1001: mega, 1002: short}
+        # Mega-fic appears FIRST on Marked for Later, short fic appears SECOND
+        self.fake_client.to_read_stubs = [
+            MarkedWorkStub(work_id=1001, title=mega["title"], chapters_count=2, words=950_000),
+            MarkedWorkStub(work_id=1002, title=short["title"], chapters_count=1, words=12_000),
+        ]
+
+        # Startup scan: pulls quick win (#1002, 12k words) FIRST and caches #1001 in queue!
+        r1 = self.sync_mgr.run_sync(trigger_source="startup")
+        self.assertEqual(r1["downloaded_new"], 1)
+        self.assertEqual(r1["pending_queue_count"], 1)
+        self.assertEqual(self.fake_client.marked_for_later_calls, 1)
+        self.assertIsNotNone(self.db.get_work(1002, include_chapters=False))
+        self.assertIsNone(self.db.get_work(1001, include_chapters=False))
+
+        # Scheduler sees 1 pending item -> Catch-Up Mode (~3-3.5 min wait, next trigger='catchup')
+        eff = self.sync_mgr.get_effective_credentials()
+        wait_s, mode_label, next_trig = self.sync_mgr._compute_next_schedule(eff)
+        self.assertIn("Catch-Up (1 queued)", mode_label)
+        self.assertEqual(next_trig, "catchup")
+        self.assertLess(wait_s, 300)
+
+        # Catch-Up pull: SKIPS Marked for Later scan (still 1 call total!) and downloads #1001
+        r2 = self.sync_mgr.run_sync(trigger_source="catchup")
+        self.assertEqual(r2["downloaded_new"], 1)
+        self.assertEqual(r2["pending_queue_count"], 0)
+        self.assertEqual(self.fake_client.marked_for_later_calls, 1)  # No redundant list scan!
+        self.assertIsNotNone(self.db.get_work(1001, include_chapters=False))
+
+        # Queue is now empty -> Idle Mode (~30 min wait)
+        idle_wait, idle_label, idle_trig = self.sync_mgr._compute_next_schedule(eff)
+        self.assertEqual(idle_label, "Idle (Up to date)")
+        self.assertEqual(idle_trig, "scheduled")
+        self.assertGreaterEqual(idle_wait, 30 * 60)
+
+    def test_incremental_single_chapter_delta_sync_for_large_wip(self) -> None:
+        # Seed a 3-chapter WIP with real ao3_chapter_id values
+        w3 = parse_work_html(SAMPLE_MULTI_CHAPTER_WORK_HTML, 1001)
+        w3["chapters"].append(
+            {
+                "chapter_number": 3,
+                "ao3_chapter_id": 90003,
+                "title": "Bridge at Dusk",
+                "published_at": "2026-12-13",
+                "summary_html": "",
+                "start_notes_html": "",
+                "end_notes_html": "",
+                "content_html": "<p>Lanterns flickered along the canal.</p>",
+                "words": 1800,
+            }
+        )
+        w3["chapters_count"] = 3
+        w3["chapters_expected"] = 5
+        w3["is_complete"] = False
+        self.db.upsert_work(w3, on_ao3_to_read=True)
+
+        # Author posts Chapter 4 on AO3!
+        w4 = dict(w3)
+        w4["chapters"] = list(w3["chapters"]) + [
+            {
+                "chapter_number": 4,
+                "ao3_chapter_id": 90004,
+                "title": "The Final Gear",
+                "published_at": "2026-12-14",
+                "summary_html": "<p>Climax in the observatory.</p>",
+                "start_notes_html": "",
+                "end_notes_html": "",
+                "content_html": "<p>Chronometer crystals resonated across Piltover.</p>",
+                "words": 2400,
+            }
+        ]
+        w4["chapters_count"] = 4
+        w4["words"] = 18_450
+        w4["updated_at"] = "2026-12-14"
+        self.fake_client.works_payloads = {1001: w4}
+        self.fake_client.to_read_stubs = [
+            MarkedWorkStub(
+                work_id=1001,
+                title=w4["title"],
+                updated_date="2026-12-14",
+                chapters_count=4,
+                chapters_expected=5,
+                words=18_450,
+            )
+        ]
+
+        res = self.sync_mgr.run_sync(trigger_source="scheduled")
+        self.assertEqual(res["status"], "completed")
+        self.assertEqual(res["updated_existing"], 1)
+
+        # Verify ONLY Chapter 4 was fetched — full multi-chapter fetch_work was NOT called!
+        self.assertEqual(self.fake_client.fetched_work_ids, [])
+        self.assertEqual(self.fake_client.fetched_single_chapters, [(1001, 90004)])
+
+        saved = self.db.get_work(1001, include_chapters=True)
+        assert saved is not None
+        self.assertEqual(saved["chapters_count"], 4)
+        self.assertEqual(len(saved["chapters"]), 4)
+        # Work-level summary & start_notes from Chapter 1 must remain intact!
+        self.assertIn("Rain falls across the bridge", saved["summary_html"])
+        self.assertIn("winter solstice week", saved["start_notes_html"])
+        # FTS5 finds prose from BOTH old Chapter 1 and delta-fetched Chapter 4!
+        self.assertEqual(self.db.search_works(WorkFilter(query="observatory"))["total"], 1)
+        self.assertEqual(self.db.search_works(WorkFilter(query="Chronometer"))["total"], 1)
 
 
 if __name__ == "__main__":

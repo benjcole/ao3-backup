@@ -34,6 +34,14 @@ class MarkedWorkStub:
     is_deleted: bool = False
 
 
+@dataclass
+class ChapterIndexEntry:
+    chapter_number: int
+    ao3_chapter_id: int | None
+    title: str = ""
+    published_at: str = ""
+
+
 def parse_ao3_int(text: str | None, default: int = 0) -> int:
     if not text:
         return default
@@ -149,26 +157,61 @@ def is_logged_in_html(html_text: str) -> bool:
     return len(logout_links) > 0
 
 
+_NAV_NUM_PREFIX_RE = re.compile(r"^\d+\.\s*")
+
+
+def parse_chapter_index_entries(html_text: str) -> list[ChapterIndexEntry]:
+    """
+    Parse AO3's /works/<id>/navigate Chapter Index page into ordered ChapterIndexEntry items.
+    Extracts each chapter's number, ao3_chapter_id, title, and YYYY-MM-DD publish date.
+    """
+    doc = _parse_doc(html_text)
+    items = doc.xpath("//ol[contains(@class, 'chapter') and contains(@class, 'index')]/li")
+    entries: list[ChapterIndexEntry] = []
+    for idx, li in enumerate(items, start=1):
+        ao3_cid: int | None = None
+        title = ""
+        links = li.xpath(".//a[contains(@href, '/chapters/')]")
+        if links:
+            href = links[0].get("href") or ""
+            cm = _CHAPTER_ID_RE.search(href)
+            if cm:
+                ao3_cid = int(cm.group(1))
+            raw_t = " ".join(" ".join(links[0].itertext()).split())
+            raw_t = _NAV_NUM_PREFIX_RE.sub("", raw_t).strip()
+            title = _CHAPTER_PREFIX_RE.sub("", raw_t).strip()
+
+        pub_date = ""
+        dt_nodes = li.xpath(".//span[contains(@class, 'datetime')]/text()")
+        for raw in dt_nodes:
+            iso = parse_ao3_date(raw.strip().strip("()"))
+            if iso:
+                pub_date = iso
+                break
+
+        entries.append(
+            ChapterIndexEntry(
+                chapter_number=idx,
+                ao3_chapter_id=ao3_cid,
+                title=title,
+                published_at=pub_date,
+            )
+        )
+    return entries
+
+
 def parse_chapter_index_html(html_text: str) -> tuple[int, str]:
     """
     Parse AO3's lightweight /works/<id>/navigate Chapter Index page.
     Returns (chapter_count, latest_chapter_iso_date) so WIP checks can avoid
     downloading multi-megabyte ?view_full_work=true pages when nothing changed.
     """
-    doc = _parse_doc(html_text)
-    items = doc.xpath("//ol[contains(@class, 'chapter') and contains(@class, 'index')]/li")
-    if not items:
+    entries = parse_chapter_index_entries(html_text)
+    if not entries:
         return 0, ""
-    dates: list[str] = []
-    for li in items:
-        dt_nodes = li.xpath(".//span[contains(@class, 'datetime')]/text()")
-        for raw in dt_nodes:
-            cleaned = raw.strip().strip("()")
-            iso = parse_ao3_date(cleaned)
-            if iso:
-                dates.append(iso)
+    dates = [e.published_at for e in entries if e.published_at]
     latest_date = max(dates) if dates else ""
-    return len(items), latest_date
+    return len(entries), latest_date
 
 
 def parse_marked_for_later_page(

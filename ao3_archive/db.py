@@ -715,6 +715,71 @@ class ArchiveDB:
             ).fetchall()
             return [int(r["work_id"]) for r in rows]
 
+    def get_work_chapter_ids(self, work_id: int) -> list[tuple[int, int | None]]:
+        """Return ordered [(chapter_number, ao3_chapter_id), ...] for prefix verification."""
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT chapter_number, ao3_chapter_id
+                FROM chapters
+                WHERE work_id = ?
+                ORDER BY chapter_number ASC
+                """,
+                (int(work_id),),
+            ).fetchall()
+            return [
+                (int(r["chapter_number"]), int(r["ao3_chapter_id"]) if r["ao3_chapter_id"] else None)
+                for r in rows
+            ]
+
+    def merge_incremental_work_update(
+        self,
+        work_id: int,
+        latest_meta: dict[str, Any],
+        new_chapters: list[dict[str, Any]],
+        *,
+        on_ao3_to_read: bool | None = None,
+        ao3_last_visited_text: str | None = None,
+    ) -> str:
+        """
+        Merge newly downloaded tail chapters onto an existing archived work while preserving
+        previous chapters and work-level summary/notes omitted on chapter > 1 pages.
+        """
+        existing = self.get_work(int(work_id), include_chapters=True)
+        if not existing:
+            merged = dict(latest_meta, chapters=new_chapters)
+            return self.upsert_work(
+                merged,
+                on_ao3_to_read=on_ao3_to_read,
+                ao3_last_visited_text=ao3_last_visited_text,
+            )
+
+        new_nums = {int(c["chapter_number"]) for c in new_chapters}
+        kept_chapters = [
+            c for c in (existing.get("chapters") or []) if int(c["chapter_number"]) not in new_nums
+        ]
+        all_chapters = sorted(
+            [*kept_chapters, *new_chapters],
+            key=lambda c: int(c["chapter_number"]),
+        )
+
+        merged = dict(latest_meta)
+        # Preserve work-level preface fields if single-chapter > 1 page didn't include them
+        for field_name in ("summary_html", "start_notes_html", "end_notes_html", "workskin_css"):
+            if not merged.get(field_name) and existing.get(field_name):
+                merged[field_name] = existing[field_name]
+        merged["chapters"] = all_chapters
+        merged["chapters_count"] = max(int(merged.get("chapters_count") or 0), len(all_chapters))
+        exp = merged.get("chapters_expected")
+        if exp is not None and merged["chapters_count"] >= int(exp):
+            merged["is_complete"] = True
+
+        return self.upsert_work(
+            merged,
+            on_ao3_to_read=on_ao3_to_read,
+            ao3_last_visited_text=ao3_last_visited_text,
+        )
+
     def touch_work_sync_check(self, work_id: int) -> None:
         """Record that a WIP was checked and confirmed unchanged without rewriting chapters."""
         with self.connect() as conn:

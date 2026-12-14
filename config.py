@@ -58,6 +58,7 @@ class Config:
     ao3_password: str
     ao3_session_cookie: str
     sync_interval_minutes: int
+    catchup_interval_seconds: int
     max_downloads_per_sync: int
     wip_check_cooldown_hours: int
     sync_on_startup: bool
@@ -91,6 +92,9 @@ class Config:
             ao3_session_cookie=os.environ.get("AO3_SESSION_COOKIE", "").strip(),
             sync_interval_minutes=int(
                 os.environ.get("AO3_SYNC_INTERVAL_MINUTES", "30")
+            ),
+            catchup_interval_seconds=int(
+                os.environ.get("AO3_CATCHUP_INTERVAL_SECONDS", "180")
             ),
             max_downloads_per_sync=int(
                 os.environ.get("AO3_MAX_DOWNLOADS_PER_SYNC", "1")

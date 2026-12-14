@@ -20,8 +20,9 @@
         <div>
           <strong>Status:</strong>
           <span id="sync-phase-label">{{ sync_status.phase }}</span>
+          <span class="badge" id="sync-mode-badge" style="margin-left: 0.4em;">{{ sync_status.scheduler_mode or 'Idle' }}</span>
           {% if sync_status.next_scheduled_at %}
-          <div style="font-size: 0.82em; color: var(--ao3-muted);">
+          <div style="font-size: 0.86em; color: var(--ao3-muted);">
             Next scheduled sync: <span id="sync-next-label">{{ sync_status.next_scheduled_at }}</span>
           </div>
           {% endif %}
@@ -159,8 +160,16 @@
         <legend>Background Sync &amp; Reader Preferences</legend>
 
         <div class="form-row">
-          <label for="cfg_interval"><strong>Auto-Sync Interval (min)</strong></label>
+          <label for="cfg_interval"><strong>Idle Interval (min)</strong></label>
           <input type="number" id="cfg_interval" name="sync_interval_minutes" min="0" value="{{ eff_creds.sync_interval_minutes }}" />
+        </div>
+
+        <div class="form-row">
+          <label for="cfg_catchup"><strong>Catch-Up Interval (sec)</strong></label>
+          <div>
+            <input type="number" id="cfg_catchup" name="catchup_interval_seconds" min="30" value="{{ eff_creds.catchup_interval_seconds }}" />
+            <small style="color: var(--ao3-muted);">Faster spacing (~180s) used automatically while works remain in the backlog</small>
+          </div>
         </div>
 
         <div class="form-row">
@@ -210,6 +219,7 @@
 (function () {
   let wasRunning = {{ 'true' if sync_status.is_running else 'false' }};
   const phaseEl = document.getElementById('sync-phase-label');
+  const modeEl = document.getElementById('sync-mode-badge');
   const nextEl = document.getElementById('sync-next-label');
   const fillEl = document.getElementById('sync-progress-fill');
   const itemEl = document.getElementById('sync-item-label');
@@ -223,6 +233,7 @@
       const data = await resp.json();
       const s = data.sync;
       if (phaseEl) phaseEl.textContent = s.phase || 'Idle';
+      if (modeEl && s.scheduler_mode) modeEl.textContent = s.scheduler_mode;
       if (nextEl && s.next_scheduled_at) nextEl.textContent = s.next_scheduled_at;
       if (fillEl) {
         const pct = s.progress_total > 0

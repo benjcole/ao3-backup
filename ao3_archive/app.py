@@ -685,6 +685,7 @@ def create_app(
         session_cookie = req.form.get("ao3_session_cookie", "").strip()
         clear_cookie = req.form.get("clear_session_cookie", "") == "1"
         interval = req.form.get("sync_interval_minutes", "").strip()
+        catchup = req.form.get("catchup_interval_seconds", "").strip()
         max_dl = req.form.get("max_downloads_per_sync", "").strip()
         wip_cooldown = req.form.get("wip_check_cooldown_hours", "").strip()
         delay = req.form.get("request_delay_seconds", "").strip()
@@ -703,6 +704,8 @@ def create_app(
 
         if interval.isdigit():
             updates["sync_interval_minutes"] = interval
+        if catchup.isdigit():
+            updates["catchup_interval_seconds"] = str(max(30, int(catchup)))
         if max_dl.isdigit():
             updates["max_downloads_per_sync"] = max_dl
         if wip_cooldown.isdigit():
@@ -730,6 +733,16 @@ def create_app(
                 "sync": sync_mgr.get_status(),
                 "stats": archive_db.get_archive_stats(),
             }
+        )
+
+    @web.route("/favicon.ico")
+    def favicon_ico(req: Request) -> Response:
+        svg_path = STATIC_DIR / "favicon.svg"
+        return Response(
+            body=svg_path.read_bytes(),
+            status=200,
+            content_type="image/svg+xml",
+            headers={"Cache-Control": "public, max-age=604800"},
         )
 
     @web.route("/healthz")

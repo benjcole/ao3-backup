@@ -14,9 +14,11 @@ import requests
 from requests.adapters import HTTPAdapter
 
 from ao3_archive.parser import (
+    ChapterIndexEntry,
     MarkedWorkStub,
     extract_authenticity_token,
     is_logged_in_html,
+    parse_chapter_index_entries,
     parse_chapter_index_html,
     parse_marked_for_later_page,
     parse_work_html,
@@ -353,10 +355,9 @@ class AO3Client:
 
         return parse_work_html(resp.text, int(work_id))
 
-    def check_work_chapter_index(self, work_id: int) -> tuple[int, str]:
+    def fetch_chapter_index_entries(self, work_id: int) -> list[ChapterIndexEntry]:
         """
-        Lightweight WIP check via /works/<id>/navigate (~20 KB even for 300-chapter fics).
-        Returns (chapter_count, latest_chapter_iso_date).
+        Fetch /works/<id>/navigate (~20 KB even for 300-chapter fics) and return ordered chapter entries.
         """
         path = f"/works/{int(work_id)}/navigate"
         resp = self._request("GET", path, allow_redirects=True)
@@ -372,4 +373,55 @@ class AO3Client:
             raise RuntimeError(
                 f"Failed to check chapter index for work {work_id}: HTTP {resp.status_code}"
             )
-        return parse_chapter_index_html(resp.text)
+        return parse_chapter_index_entries(resp.text)
+
+    def check_work_chapter_index(self, work_id: int) -> tuple[int, str]:
+        """
+        Lightweight WIP check via /works/<id>/navigate (~20 KB even for 300-chapter fics).
+        Returns (chapter_count, latest_chapter_iso_date).
+        """
+        entries = self.fetch_chapter_index_entries(work_id)
+        if not entries:
+            return 0, ""
+        dates = [e.published_at for e in entries if e.published_at]
+        return len(entries), (max(dates) if dates else "")
+
+    def fetch_single_chapter(
+        self,
+        work_id: int,
+        ao3_chapter_id: int,
+        expected_chapter_number: int,
+        published_at: str = "",
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """
+        Download a single chapter page (/works/<id>/chapters/<cid>?view_adult=true) — ~35 KB
+        instead of re-downloading multi-megabyte full works when a WIP adds a new chapter.
+        Returns (work_level_meta_dict, parsed_chapter_dict).
+        """
+        path = f"/works/{int(work_id)}/chapters/{int(ao3_chapter_id)}?view_adult=true"
+        resp = self._request("GET", path, allow_redirects=True)
+        if (
+            "/users/login" in resp.url or "registered users of the Archive" in resp.text
+        ) and (self.username and (self.password or self.session_cookie)):
+            self.ensure_logged_in()
+            resp = self._request("GET", path, allow_redirects=True)
+
+        if resp.status_code == 404:
+            raise LookupError(
+                f"Chapter {ao3_chapter_id} of work {work_id} returned 404 Not Found on AO3."
+            )
+        if resp.status_code != 200:
+            raise RuntimeError(
+                f"Failed to download chapter {ao3_chapter_id} of work {work_id}: HTTP {resp.status_code}"
+            )
+
+        parsed = parse_work_html(resp.text, int(work_id))
+        chapters = parsed.get("chapters") or []
+        if not chapters:
+            raise ValueError(f"No chapter content found on chapter {ao3_chapter_id} of work {work_id}.")
+        ch = dict(chapters[0])
+        ch["chapter_number"] = int(expected_chapter_number)
+        ch["ao3_chapter_id"] = int(ao3_chapter_id)
+        if published_at:
+            ch["published_at"] = published_at
+        return parsed, ch
