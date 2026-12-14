@@ -206,7 +206,7 @@ class WebApp:
 
         return decorator
 
-    def _serve_static(self, rel_path: str) -> Response | None:
+    def _serve_static(self, rel_path: str, has_version_query: bool = False) -> Response | None:
         candidate = (self.static_dir / rel_path).resolve()
         if not str(candidate).startswith(str(self.static_dir)) or not candidate.is_file():
             return None
@@ -214,17 +214,23 @@ class WebApp:
         content_type = mime or "application/octet-stream"
         if content_type.startswith("text/") or content_type == "application/javascript":
             content_type += "; charset=utf-8"
+        cache_hdr = (
+            "public, max-age=604800, immutable"
+            if has_version_query
+            else "public, max-age=60, must-revalidate"
+        )
         return Response(
             body=candidate.read_bytes(),
             status=200,
             content_type=content_type,
-            headers={"Cache-Control": "public, max-age=3600"},
+            headers={"Cache-Control": cache_hdr},
         )
 
     def dispatch(self, request: Request) -> Response:
         if request.path.startswith("/static/"):
             rel = request.path[len("/static/") :]
-            resp = self._serve_static(rel)
+            has_v = bool(request.args.get("v", ""))
+            resp = self._serve_static(rel, has_version_query=has_v)
             if resp is not None:
                 return resp
             return self._handle_error(request, 404, "Static file not found.")

@@ -8,12 +8,15 @@
 {% block extra_head %}
   {% if work.workskin_css %}
   <style type="text/css">
-  {{ work.workskin_css | safe_html }}
+  {{ work.workskin_css | raw_css }}
   </style>
   {% endif %}
 {% endblock %}
 
 {% block content %}
+<div id="reading-progress-track" aria-hidden="true">
+  <div id="reading-progress-bar"></div>
+</div>
 {% set file_slug = work.title | slug(work.work_id) %}
 
 <!-- Top AO3 Work Navigation & Actions Bar -->
@@ -94,7 +97,12 @@
 {% if not view_full_work and selected_chapter and selected_chapter.chapter_number == 1 and previous_progress > 1 and previous_progress <= (chapters | length) %}
 <div class="flash">
   You previously read up to <strong>Chapter {{ previous_progress }}</strong>.
-  <a href="/works/{{ work.work_id }}/chapters/{{ previous_progress }}" style="margin-left: 0.5em; font-weight: bold;">Resume Chapter {{ previous_progress }} →</a>
+  <a href="/works/{{ work.work_id }}/chapters/{{ previous_progress }}?resume=1" style="margin-left: 0.5em; font-weight: bold;">Resume Chapter {{ previous_progress }} →</a>
+</div>
+{% elif not view_full_work and selected_chapter and saved_scroll_pct >= 3 %}
+<div class="flash" id="scroll-resume-banner">
+  Saved reading position on this chapter: <strong>{{ saved_scroll_pct | int }}%</strong> down the page.
+  <button type="button" class="btn" style="margin-left: 0.5em;" onclick="window.__ao3JumpToSavedPct()">Jump to {{ saved_scroll_pct | int }}% ↓</button>
 </div>
 {% endif %}
 
@@ -196,6 +204,10 @@
         · <a href="{{ ao3_base_url }}/works/{{ s.next_work_id }}" target="_blank" rel="noopener">Next Work (on AO3) →</a>
         {% endif %}
       {% endif %}
+      <form action="/series/{{ s.series_id }}/sync" method="post" style="display: inline; margin-left: 0.45em;">
+        <input type="hidden" name="next" value="/works/{{ work.work_id }}" />
+        <button type="submit" class="btn" style="font-size: 0.8em; padding: 0.15em 0.55em;">Sync All Parts</button>
+      </form>
     </div>
     {% endfor %}
   </dd>
@@ -252,6 +264,21 @@
         {% endif %}
       {% endfor %}
     </h3>
+
+    <div class="reader-meta-pillbar">
+      <span>
+        ⏱ {% if reading_minutes >= 60 %}~{{ (reading_minutes / 60) | round(1) }} hr read{% else %}~{{ reading_minutes }} min read{% endif %}
+      </span>
+      {% if not view_full_work and selected_chapter and (chapters | length > 1) %}
+      <span>· Chapter {{ selected_chapter.chapter_number }} of {{ chapters | length }} ({{ work_completion_pct }}% through work)</span>
+      {% endif %}
+      <span id="live-scroll-pct-label"></span>
+      {% if next_precache_urls %}
+      <button type="button" class="btn" id="offline-cache-btn" style="font-size: 0.8em; padding: 0.15em 0.55em;" onclick="window.__ao3CacheUpcoming(true)">
+        Cache Next {{ next_precache_urls | length }} Ch. Offline
+      </button>
+      {% endif %}
+    </div>
 
     {% if (view_full_work or not selected_chapter or selected_chapter.chapter_number == 1) %}
       {% if work.summary_html %}
@@ -395,4 +422,100 @@
     </form>
   </details>
 </div>
+
+<script>
+(function () {
+  var workId = {{ work.work_id }};
+  var chapterNum = {{ selected_chapter.chapter_number if selected_chapter else 1 }};
+  var isFullWork = {{ 'true' if view_full_work else 'false' }};
+  var savedPct = {{ saved_scroll_pct or 0 }};
+  var autoResume = {{ 'true' if auto_resume_scroll else 'false' }};
+  var precacheUrls = {{ next_precache_urls | tojson if next_precache_urls is defined else '[]' }};
+
+  var barEl = document.getElementById('reading-progress-bar');
+  var pctLabel = document.getElementById('live-scroll-pct-label');
+  var chaptersEl = document.getElementById('chapters');
+  var lastSentPct = savedPct;
+  var debounceTimer = null;
+
+  function computePct() {
+    if (!chaptersEl) return 0;
+    var rect = chaptersEl.getBoundingClientRect();
+    var winH = window.innerHeight || document.documentElement.clientHeight || 800;
+    var total = Math.max(1, chaptersEl.offsetHeight - winH * 0.55);
+    var scrolled = -rect.top;
+    var pct = (scrolled / total) * 100;
+    return Math.max(0, Math.min(100, pct));
+  }
+
+  function sendProgress(pct, useBeacon) {
+    if (isFullWork) return;
+    if (Math.abs(pct - lastSentPct) < 1.5 && !useBeacon) return;
+    lastSentPct = pct;
+    var payload = JSON.stringify({
+      chapter_number: chapterNum,
+      scroll_percent: Math.round(pct * 10) / 10
+    });
+    var url = '/api/works/' + workId + '/progress';
+    if (useBeacon && navigator.sendBeacon) {
+      var blob = new Blob([payload], { type: 'application/json' });
+      navigator.sendBeacon(url, blob);
+      return;
+    }
+    fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload,
+      keepalive: true
+    }).catch(function () {});
+  }
+
+  function onScroll() {
+    var pct = computePct();
+    if (barEl) barEl.style.width = pct.toFixed(1) + '%';
+    if (pctLabel) pctLabel.textContent = '· ' + Math.round(pct) + '% of chapter';
+    if (!isFullWork) {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(function () {
+        sendProgress(pct, false);
+      }, 2200);
+    }
+  }
+
+  window.__ao3JumpToSavedPct = function () {
+    if (!chaptersEl || savedPct <= 0) return;
+    var winH = window.innerHeight || document.documentElement.clientHeight || 800;
+    var total = Math.max(1, chaptersEl.offsetHeight - winH * 0.55);
+    var targetY = window.pageYOffset + chaptersEl.getBoundingClientRect().top + (savedPct / 100) * total;
+    window.scrollTo({ top: Math.max(0, targetY), behavior: 'smooth' });
+  };
+
+  window.__ao3CacheUpcoming = function (showFeedback) {
+    var btn = document.getElementById('offline-cache-btn');
+    if (navigator.serviceWorker && navigator.serviceWorker.controller && precacheUrls.length > 0) {
+      navigator.serviceWorker.controller.postMessage({ type: 'PRECACHE_URLS', urls: precacheUrls });
+      if (showFeedback && btn) btn.textContent = '✓ Cached Offline';
+    } else if (precacheUrls.length > 0) {
+      Promise.all(precacheUrls.map(function (u) { return fetch(u, { credentials: 'same-origin' }); }))
+        .then(function () { if (showFeedback && btn) btn.textContent = '✓ Cached Offline'; })
+        .catch(function () {});
+    }
+  };
+
+  window.addEventListener('scroll', onScroll, { passive: true });
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') sendProgress(computePct(), true);
+  });
+
+  window.addEventListener('load', function () {
+    onScroll();
+    if (autoResume && savedPct >= 3) {
+      setTimeout(window.__ao3JumpToSavedPct, 120);
+    }
+    if (precacheUrls.length > 0) {
+      setTimeout(function () { window.__ao3CacheUpcoming(false); }, 1500);
+    }
+  });
+})();
+</script>
 {% endblock %}

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
+import hashlib
+import json
 from pathlib import Path
+import re
 from typing import Any
 from urllib.parse import quote
 
@@ -27,6 +30,8 @@ STATIC_DIR = PACKAGE_DIR / "static"
 AVAILABLE_SKINS = {
     "default": "Default (AO3 Crimson)",
     "reversi": "Reversi (AO3 Dark Mode)",
+    "sepia": "Warm Sepia (Paper)",
+    "oled": "OLED Pure Black",
     "snow_blue": "Snow Blue",
     "low_vision": "Low Vision Default",
 }
@@ -58,6 +63,57 @@ DEFAULT_FONT_ID = "opendyslexic"
 DEFAULT_FONT_SIZE_PX = 19
 MIN_FONT_SIZE_PX = 12
 MAX_FONT_SIZE_PX = 36
+
+DEFAULT_LINE_HEIGHT = 2.08
+MIN_LINE_HEIGHT = 1.35
+MAX_LINE_HEIGHT = 2.80
+
+DEFAULT_PARA_SPACING = 1.95
+MIN_PARA_SPACING = 0.80
+MAX_PARA_SPACING = 3.50
+
+_HTML_TAG_OR_ENTITY_RE = re.compile(r"(<[^>]+>|&[A-Za-z0-9#]+;)")
+_NBSP_RUN_RE = re.compile(r"(?:\u00a0|&nbsp;){3,}", flags=re.IGNORECASE)
+_LONG_TOKEN_RE = re.compile(r"\S{20,}")
+
+
+def format_safe_prose_html(raw_html: str | None) -> Markup:
+    """
+    Normalize excessive non-breaking space runs and insert invisible <wbr> break opportunities
+    inside 20+ char unbroken text tokens (like '----------------------------------------' or
+    'HAHAHAHAHAHAHAHAHAHA!') strictly outside HTML tags and entities.
+    """
+    if not raw_html:
+        return Markup("")
+    cleaned = _NBSP_RUN_RE.sub(" ", raw_html)
+    parts = _HTML_TAG_OR_ENTITY_RE.split(cleaned)
+    out: list[str] = []
+    for chunk in parts:
+        if not chunk:
+            continue
+        if chunk.startswith("<") or (chunk.startswith("&") and chunk.endswith(";")):
+            out.append(chunk)
+        else:
+            out.append(
+                _LONG_TOKEN_RE.sub(
+                    lambda m: "<wbr>".join(
+                        m.group(0)[i : i + 12] for i in range(0, len(m.group(0)), 12)
+                    ),
+                    chunk,
+                )
+            )
+    return Markup("".join(out))
+
+
+def compute_static_version() -> str:
+    """Compute a short content hash over CSS files so Cloudflare and mobile browsers bust cache automatically."""
+    h = hashlib.sha256()
+    css_dir = STATIC_DIR / "css"
+    if css_dir.is_dir():
+        for p in sorted(css_dir.glob("*.css")):
+            h.update(p.name.encode("utf-8"))
+            h.update(p.read_bytes())
+    return h.hexdigest()[:10]
 
 
 def encode_ao3_tag(tag_name: str) -> str:
@@ -211,6 +267,8 @@ def create_app(
     archive_db = db or ArchiveDB(cfg.db_path)
     sync_mgr = sync_manager or SyncManager(cfg, archive_db)
 
+    static_v = compute_static_version()
+
     jinja_env = Environment(
         loader=FileSystemLoader(str(TEMPLATES_DIR)),
         autoescape=select_autoescape(["html", "xml"]),
@@ -218,7 +276,8 @@ def create_app(
     jinja_env.filters["ao3_tag_url"] = encode_ao3_tag
     jinja_env.filters["ao3_date"] = format_ao3_date
     jinja_env.filters["num"] = format_number
-    jinja_env.filters["safe_html"] = lambda s: Markup(s or "")
+    jinja_env.filters["safe_html"] = format_safe_prose_html
+    jinja_env.filters["raw_css"] = lambda s: Markup(s or "")
     jinja_env.filters["slug"] = work_filename_slug
     jinja_env.globals.update(
         rating_icon=rating_icon_info,
@@ -227,6 +286,7 @@ def create_app(
         complete_icon=complete_icon_info,
         available_skins=AVAILABLE_SKINS,
         available_fonts={k: v[0] for k, v in AVAILABLE_FONTS.items()},
+        static_v=static_v,
     )
 
     web = WebApp(static_dir=STATIC_DIR)
@@ -263,6 +323,25 @@ def create_app(
             px = DEFAULT_FONT_SIZE_PX
         return max(MIN_FONT_SIZE_PX, min(MAX_FONT_SIZE_PX, px))
 
+    def get_active_spacing(req: Request) -> tuple[float, float]:
+        lh_raw = req.cookies.get("ao3_line_height", "") or archive_db.get_setting(
+            "default_line_height", f"{DEFAULT_LINE_HEIGHT:.2f}"
+        )
+        ps_raw = req.cookies.get("ao3_para_spacing", "") or archive_db.get_setting(
+            "default_para_spacing", f"{DEFAULT_PARA_SPACING:.2f}"
+        )
+        try:
+            lh = float(str(lh_raw).strip())
+        except ValueError:
+            lh = DEFAULT_LINE_HEIGHT
+        try:
+            ps = float(str(ps_raw).strip())
+        except ValueError:
+            ps = DEFAULT_PARA_SPACING
+        lh = round(max(MIN_LINE_HEIGHT, min(MAX_LINE_HEIGHT, lh)), 2)
+        ps = round(max(MIN_PARA_SPACING, min(MAX_PARA_SPACING, ps)), 2)
+        return lh, ps
+
     def render(
         req: Request,
         template_name: str,
@@ -276,12 +355,15 @@ def create_app(
         flash_kind = req.cookies.get("ao3_flash_kind", "notice")
         active_font, active_font_stack = get_active_font(req)
         active_font_size = get_active_font_size(req)
+        active_line_height, active_para_spacing = get_active_spacing(req)
         base_ctx = {
             "req": req,
             "active_skin": get_active_skin(req),
             "active_font": active_font,
             "active_font_stack": active_font_stack,
             "active_font_size": active_font_size,
+            "active_line_height": active_line_height,
+            "active_para_spacing": active_para_spacing,
             "ao3_username": eff_creds["username"],
             "ao3_base_url": cfg.ao3_base_url,
             "sync_status": sync_mgr.get_status(),
@@ -326,6 +408,7 @@ def create_app(
             WorkFilter(sort_column="revised_at", per_page=8)
         )["works"]
         continue_reading = archive_db.get_continue_reading(limit=4)
+        updated_unread = archive_db.get_updated_unread_works(limit=6)
         eff_creds = sync_mgr.get_effective_credentials()
         return render(
             req,
@@ -333,6 +416,7 @@ def create_app(
             top_fandoms=top_fandoms,
             recent_works=recent,
             continue_reading=continue_reading,
+            updated_unread_works=updated_unread,
             eff_creds=eff_creds,
         )
 
@@ -416,6 +500,31 @@ def create_app(
         if not series:
             return error_view(req, 404, f"Series #{series_id} is not in your local archive.")
         return render(req, "series_detail.html", series=series)
+
+    @web.route("/series/<int:series_id>/sync", methods=("POST",))
+    def series_sync_all(req: Request, series_id: str) -> Response:
+        sid = int(series_id)
+        next_url = req.form.get("next", f"/series/{sid}")
+        if not next_url.startswith("/"):
+            next_url = f"/series/{sid}"
+        try:
+            info = sync_mgr.queue_series_works(sid)
+            if info["queued_count"] > 0:
+                return redirect_with_flash(
+                    next_url,
+                    f"Queued {info['queued_count']} missing/updated part(s) of Series #{sid} into Catch-Up sync "
+                    f"({info['already_archived']} of {info['total_in_series']} already archived).",
+                )
+            return redirect_with_flash(
+                next_url,
+                f"All {info['total_in_series']} part(s) of Series #{sid} are already archived locally!",
+            )
+        except Exception as exc:
+            return redirect_with_flash(
+                next_url,
+                f"Could not sync series #{sid} from AO3: {exc}",
+                kind="caution",
+            )
 
     @web.route("/works/search")
     def works_search(req: Request) -> Response:
@@ -522,6 +631,7 @@ def create_app(
                 selected_chapter = chapters[0]
 
         previous_progress = int(work["reading"].get("last_chapter_number") or 1)
+        previous_scroll_pct = float(work["reading"].get("last_scroll_percent") or 0.0)
         current_ch_num = (
             int(selected_chapter["chapter_number"])
             if selected_chapter
@@ -529,6 +639,11 @@ def create_app(
         )
         current_ao3_cid = (
             selected_chapter.get("ao3_chapter_id") if selected_chapter else None
+        )
+        saved_scroll_pct = (
+            previous_scroll_pct
+            if (not view_full_work and current_ch_num == previous_progress)
+            else 0.0
         )
 
         # Record visit & update reading progress
@@ -542,6 +657,7 @@ def create_app(
 
         prev_chapter = None
         next_chapter = None
+        next_precache_urls: list[str] = []
         if selected_chapter and not view_full_work:
             for idx, ch in enumerate(chapters):
                 if int(ch["chapter_number"]) == current_ch_num:
@@ -549,7 +665,23 @@ def create_app(
                         prev_chapter = chapters[idx - 1]
                     if idx + 1 < len(chapters):
                         next_chapter = chapters[idx + 1]
+                    for ahead in chapters[idx + 1 : idx + 4]:
+                        next_precache_urls.append(
+                            f"/works/{work_id}/chapters/{int(ahead['chapter_number'])}?track=0"
+                        )
                     break
+
+        active_words = (
+            int(work.get("words") or 0)
+            if view_full_work
+            else int((selected_chapter or {}).get("words") or work.get("words") or 0)
+        )
+        reading_minutes = max(1, round(active_words / 225))
+        work_completion_pct = (
+            100
+            if view_full_work or total_chapters <= 1
+            else round((current_ch_num / max(1, total_chapters)) * 100)
+        )
 
         return render(
             req,
@@ -561,6 +693,11 @@ def create_app(
             prev_chapter=prev_chapter,
             next_chapter=next_chapter,
             previous_progress=previous_progress,
+            saved_scroll_pct=round(saved_scroll_pct, 1),
+            auto_resume_scroll=req.args.get("resume", "") == "1",
+            reading_minutes=reading_minutes,
+            work_completion_pct=work_completion_pct,
+            next_precache_urls=next_precache_urls,
         )
 
     @web.route("/works/<int:work_id>")
@@ -748,6 +885,8 @@ def create_app(
         default_skin = req.form.get("default_skin", "default").strip()
         default_font = req.form.get("default_font", "").strip()
         default_font_size_raw = req.form.get("default_font_size", "").strip()
+        default_line_height_raw = req.form.get("default_line_height", "").strip()
+        default_para_spacing_raw = req.form.get("default_para_spacing", "").strip()
 
         if username:
             updates["ao3_username"] = username
@@ -790,6 +929,30 @@ def create_app(
             except ValueError:
                 pass
 
+        saved_line_height: str | None = None
+        if default_line_height_raw:
+            try:
+                lh_val = round(
+                    max(MIN_LINE_HEIGHT, min(MAX_LINE_HEIGHT, float(default_line_height_raw))),
+                    2,
+                )
+                saved_line_height = f"{lh_val:.2f}"
+                updates["default_line_height"] = saved_line_height
+            except ValueError:
+                pass
+
+        saved_para_spacing: str | None = None
+        if default_para_spacing_raw:
+            try:
+                ps_val = round(
+                    max(MIN_PARA_SPACING, min(MAX_PARA_SPACING, float(default_para_spacing_raw))),
+                    2,
+                )
+                saved_para_spacing = f"{ps_val:.2f}"
+                updates["default_para_spacing"] = saved_para_spacing
+            except ValueError:
+                pass
+
         archive_db.set_settings(updates)
         resp = redirect_with_flash("/sync", "Settings saved.")
         if default_skin in AVAILABLE_SKINS:
@@ -798,7 +961,162 @@ def create_app(
             resp.set_cookie("ao3_font", default_font)
         if saved_font_size is not None:
             resp.set_cookie("ao3_font_size", str(saved_font_size))
+        if saved_line_height is not None:
+            resp.set_cookie("ao3_line_height", saved_line_height)
+        if saved_para_spacing is not None:
+            resp.set_cookie("ao3_para_spacing", saved_para_spacing)
         return resp
+
+    @web.route("/sync/backup.sqlite3")
+    def download_sqlite_backup(req: Request) -> Response:
+        snapshot = archive_db.export_online_backup_bytes()
+        stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        return Response(
+            body=snapshot,
+            status=200,
+            content_type="application/vnd.sqlite3",
+            headers={
+                "Content-Disposition": f'attachment; filename="ao3-archive-backup-{stamp}.sqlite3"'
+            },
+        )
+
+    @web.route("/api/works/<int:work_id>/progress", methods=("POST",))
+    def api_save_scroll_progress(req: Request, work_id: str) -> Response:
+        wid = int(work_id)
+        ch_num = 1
+        pct = 0.0
+        try:
+            if req.body and (
+                "json" in (req.environ.get("CONTENT_TYPE") or "").lower()
+                or req.body.lstrip().startswith(b"{")
+            ):
+                payload = json.loads(req.body.decode("utf-8", errors="replace"))
+                ch_num = int(payload.get("chapter_number") or 1)
+                pct = float(payload.get("scroll_percent") or 0.0)
+            else:
+                ch_num = int(req.form.get("chapter_number", "1") or 1)
+                pct = float(req.form.get("scroll_percent", "0") or 0.0)
+        except Exception:
+            return json_response({"ok": False}, status=400)
+
+        archive_db.update_scroll_progress(wid, ch_num, pct)
+        return json_response({"ok": True, "chapter_number": ch_num, "scroll_percent": round(pct, 1)})
+
+    @web.route("/manifest.webmanifest")
+    def pwa_manifest(req: Request) -> Response:
+        manifest = {
+            "name": "Archive of Our Own [Local Archive]",
+            "short_name": "AO3 Backup",
+            "description": "Personal offline-capable AO3 Marked for Later archive and reader.",
+            "start_url": "/",
+            "scope": "/",
+            "display": "standalone",
+            "background_color": "#121212",
+            "theme_color": "#990000",
+            "icons": [
+                {
+                    "src": "/static/favicon.svg",
+                    "sizes": "any",
+                    "type": "image/svg+xml",
+                    "purpose": "any",
+                }
+            ],
+        }
+        return Response(
+            body=json.dumps(manifest, indent=2),
+            status=200,
+            content_type="application/manifest+json; charset=utf-8",
+        )
+
+    @web.route("/sw.js")
+    def pwa_service_worker(req: Request) -> Response:
+        sw_code = f"""const CACHE_NAME = 'ao3-pwa-{static_v}';
+const CORE_ASSETS = [
+  '/',
+  '/static/css/ao3.css?v={static_v}',
+  '/static/css/skin-reversi.css?v={static_v}',
+  '/static/css/skin-sepia.css?v={static_v}',
+  '/static/css/skin-oled.css?v={static_v}',
+  '/static/css/skin-snow_blue.css?v={static_v}',
+  '/static/css/skin-low_vision.css?v={static_v}',
+  '/static/fonts/OpenDyslexic-Regular.woff2',
+  '/static/fonts/OpenDyslexic-Italic.woff2',
+  '/static/fonts/OpenDyslexic-Bold.woff2',
+  '/static/fonts/OpenDyslexic-BoldItalic.woff2',
+  '/static/favicon.svg'
+];
+
+self.addEventListener('install', (event) => {{
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_ASSETS)).then(() => self.skipWaiting())
+  );
+}});
+
+self.addEventListener('activate', (event) => {{
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k.startsWith('ao3-pwa-') && k !== CACHE_NAME).map((k) => caches.delete(k)))
+    ).then(() => self.clients.claim())
+  );
+}});
+
+self.addEventListener('message', (event) => {{
+  const data = event.data || {{}};
+  if (data.type === 'PRECACHE_URLS' && Array.isArray(data.urls)) {{
+    caches.open(CACHE_NAME).then((cache) => {{
+      data.urls.forEach((u) => {{
+        fetch(u, {{ credentials: 'same-origin' }}).then((resp) => {{
+          if (resp && resp.ok) {{
+            const cleanUrl = u.replace(/[?&]track=0(&|$)/, (m, p1) => p1 ? '?' : '').replace(/[?&]$/, '');
+            cache.put(cleanUrl || u, resp);
+          }}
+        }}).catch(() => {{}});
+      }});
+    }});
+  }}
+}});
+
+self.addEventListener('fetch', (event) => {{
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/downloads/') || url.pathname.endsWith('.sqlite3')) return;
+
+  if (url.pathname.startsWith('/static/')) {{
+    event.respondWith(
+      caches.match(req).then((cached) => cached || fetch(req).then((resp) => {{
+        if (resp && resp.ok) {{
+          const copy = resp.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(req, copy));
+        }}
+        return resp;
+      }}))
+    );
+    return;
+  }}
+
+  // Network-first for HTML pages so live updates always show immediately, falling back to cache offline
+  event.respondWith(
+    fetch(req).then((resp) => {{
+      if (resp && resp.ok) {{
+        const copy = resp.clone();
+        caches.open(CACHE_NAME).then((c) => c.put(req, copy));
+      }}
+      return resp;
+    }}).catch(() => caches.match(req))
+  );
+}});
+"""
+        return Response(
+            body=sw_code,
+            status=200,
+            content_type="application/javascript; charset=utf-8",
+            headers={
+                "Cache-Control": "no-cache",
+                "Service-Worker-Allowed": "/",
+            },
+        )
 
     @web.route("/api/sync/status")
     def api_sync_status(req: Request) -> Response:

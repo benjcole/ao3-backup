@@ -215,6 +215,22 @@
         </div>
 
         <div class="form-row">
+          <label for="cfg_line_height"><strong>Line Spacing</strong></label>
+          <div>
+            <input type="number" id="cfg_line_height" name="default_line_height" min="1.35" max="2.8" step="0.05" value="{{ active_line_height }}" />
+            <small style="color: var(--ao3-muted);">Line-height multiplier (1.35–2.80, default 2.08).</small>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <label for="cfg_para_spacing"><strong>Paragraph Spacing (em)</strong></label>
+          <div>
+            <input type="number" id="cfg_para_spacing" name="default_para_spacing" min="0.8" max="3.5" step="0.05" value="{{ active_para_spacing }}" />
+            <small style="color: var(--ao3-muted);">Vertical space between paragraphs (0.80–3.50, default 1.95).</small>
+          </div>
+        </div>
+
+        <div class="form-row">
           <label for="cfg_skin"><strong>Default Site Skin</strong></label>
           <select id="cfg_skin" name="default_skin">
             {% for skin_id, skin_label in available_skins.items() %}
@@ -228,6 +244,16 @@
         <li><button class="btn btn-primary" type="submit">Save Settings</button></li>
       </ul>
     </form>
+
+    <div class="panel-box">
+      <h3 class="heading">Database Backup &amp; Export</h3>
+      <p style="font-size: 0.88em; margin-top: 0;">
+        Download a consistent single-file SQLite snapshot of your entire local archive ({{ archive_stats.works_count | num }} works, {{ archive_stats.words_total | num }} words, reading progress, and bookmarks):
+      </p>
+      <ul class="actions">
+        <li><a class="btn btn-primary" href="/sync/backup.sqlite3">Download Full Archive Backup (.sqlite3)</a></li>
+      </ul>
+    </div>
   </div>
 </div>
 

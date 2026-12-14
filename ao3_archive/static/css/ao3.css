@@ -97,14 +97,20 @@ body {
 }
 
 #outer {
+  width: 100%;
   max-width: 100%;
+  overflow-x: hidden;
   overflow-x: clip;
 }
 
-/* Prevent long unbroken strings (e.g. "------------------------------------------------",
-   long URLs, Zalgo text, or compound tags) from overflowing ANY page on phones or tablets */
+/* Force strict viewport containment & aggressive line-wrapping inside every container
+   so long unbroken strings ("-----------------------------------", "HAHAHAHAHAHA...",
+   &nbsp; runs, or author inline nowrap/width styles) can NEVER widen the page on mobile */
 #main,
 #workskin,
+#chapters,
+#workskin .chapter,
+#workskin .userstuff,
 .userstuff,
 blockquote,
 li.work.blurb.group,
@@ -112,7 +118,39 @@ dl.work.meta.group,
 .panel-box,
 aside.filters-box,
 .flash,
-.kudos-message,
+.kudos-message {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+#workskin *,
+.userstuff *,
+li.work.blurb.group *,
+dl.work.meta.group * {
+  max-width: 100% !important;
+  overflow-wrap: anywhere !important;
+  word-break: break-word !important;
+}
+
+#workskin p,
+#workskin span,
+#workskin em,
+#workskin i,
+#workskin strong,
+#workskin b,
+#workskin div,
+#workskin blockquote,
+#workskin a {
+  white-space: normal !important;
+}
+
+#workskin pre {
+  white-space: pre-wrap !important;
+}
+
 p,
 li,
 dd,
@@ -725,6 +763,45 @@ ul.series {
   background: #900;
   color: #fff;
   border-color: #700;
+}
+
+.badge.unread-new {
+  background: var(--ao3-accent);
+  color: #fff;
+  border-color: var(--ao3-accent-dark);
+  font-weight: 700;
+}
+
+/* Fixed top-of-screen live reading progress bar */
+#reading-progress-track {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: transparent;
+  z-index: 999;
+  pointer-events: none;
+}
+
+#reading-progress-bar {
+  height: 100%;
+  width: 0%;
+  background: var(--ao3-accent);
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.25);
+  transition: width 0.12s linear;
+}
+
+.reader-meta-pillbar {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5em 0.9em;
+  margin: 0.4em auto 1.4em;
+  font-size: 0.88rem;
+  color: var(--ao3-muted);
+  text-align: center;
 }
 
 .bookmark-blurb-notes {

@@ -122,7 +122,9 @@ def _sanitize_fragment(el: lxml_html.HtmlElement | None) -> str:
         parts.append(
             etree.tostring(child, encoding="unicode", method="html")
         )
-    return "".join(parts).strip()
+    out_html = "".join(parts).strip()
+    out_html = re.sub(r"(?:\u00a0|&nbsp;){3,}", " ", out_html, flags=re.IGNORECASE)
+    return out_html
 
 
 def sanitize_workskin_css(raw_css: str) -> str:
@@ -226,6 +228,7 @@ def parse_marked_for_later_page(
         "//ol[contains(@class, 'reading') and contains(@class, 'index')]/li[contains(@class, 'blurb')]"
         " | //li[contains(@class, 'reading') and contains(@class, 'blurb')]"
         " | //ol[contains(@class, 'work') and contains(@class, 'index')]/li[contains(@class, 'blurb')]"
+        " | //ul[contains(@class, 'series') and contains(@class, 'index')]/li[contains(@class, 'blurb')]"
     )
 
     seen_ids: set[int] = set()
@@ -300,6 +303,9 @@ def parse_marked_for_later_page(
     ]
     total_pages = max(page_nums) if page_nums else 1
     return stubs, has_next, total_pages
+
+
+parse_series_page = parse_marked_for_later_page
 
 
 def parse_work_html(html_text: str, work_id: int) -> dict[str, Any]:

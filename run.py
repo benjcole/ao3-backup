@@ -29,7 +29,9 @@ class QuietWSGIRequestHandler(WSGIRequestHandler):
     def log_message(self, fmt: str, *args) -> None:
         # Suppress noisy status/healthcheck polling logs while logging page views
         if args and isinstance(args[0], str) and (
-            "/api/sync/status" in args[0] or "/healthz" in args[0]
+            "/api/sync/status" in args[0]
+            or "/healthz" in args[0]
+            or "/api/works/" in args[0]
         ):
             return
         logger.info("%s - %s", self.address_string(), fmt % args)

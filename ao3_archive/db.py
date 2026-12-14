@@ -6,6 +6,7 @@ import contextlib
 import html
 import re
 import sqlite3
+import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -263,6 +264,29 @@ class ArchiveDB:
     def init_db(self) -> None:
         with self.connect() as conn:
             conn.executescript(SCHEMA_SQL)
+            # Safe idempotent column migrations for existing databases
+            existing_rs_cols = {
+                r["name"]
+                for r in conn.execute("PRAGMA table_info(reading_state)").fetchall()
+            }
+            if "last_scroll_percent" not in existing_rs_cols:
+                conn.execute(
+                    "ALTER TABLE reading_state ADD COLUMN last_scroll_percent REAL NOT NULL DEFAULT 0.0"
+                )
+            if "last_read_chapters_count" not in existing_rs_cols:
+                conn.execute(
+                    "ALTER TABLE reading_state ADD COLUMN last_read_chapters_count INTEGER NOT NULL DEFAULT 0"
+                )
+                conn.execute(
+                    """
+                    UPDATE reading_state
+                    SET last_read_chapters_count = COALESCE(
+                        (SELECT w.chapters_count FROM works w WHERE w.work_id = reading_state.work_id),
+                        0
+                    )
+                    WHERE visit_count > 0 AND last_read_chapters_count = 0
+                    """
+                )
 
     # ------------------------------------------------------------------
     # Settings & Sync Run Logging
@@ -876,7 +900,18 @@ class ArchiveDB:
                 "marked_for_later_local": 1,
                 "is_finished_reading": 0,
                 "local_kudos": 0,
+                "last_scroll_percent": 0.0,
+                "last_read_chapters_count": 0,
             }
+            item["reading"].setdefault("last_scroll_percent", 0.0)
+            item["reading"].setdefault("last_read_chapters_count", 0)
+            last_seen_ch = int(item["reading"].get("last_read_chapters_count") or 0)
+            item["unread_new_chapters"] = (
+                max(0, int(item["chapters_count"]) - last_seen_ch)
+                if int(item["reading"].get("visit_count") or 0) > 0 and last_seen_ch > 0
+                else 0
+            )
+            item["reading_minutes"] = max(1, round(int(item.get("words") or 0) / 225))
             item["bookmark"] = bookmark_map.get(wid)
             exp = item["chapters_expected"]
             item["chapters_display"] = f"{item['chapters_count']}/{exp if exp else '?'}"
@@ -1276,6 +1311,24 @@ class ArchiveDB:
                 "last_sync": dict(last_sync) if last_sync else None,
             }
 
+    def get_updated_unread_works(self, limit: int = 6) -> list[dict[str, Any]]:
+        """Return previously started works that received new chapters since the user's last visit."""
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT w.*
+                FROM works w
+                JOIN reading_state rs ON rs.work_id = w.work_id
+                WHERE rs.visit_count > 0
+                  AND rs.last_read_chapters_count > 0
+                  AND w.chapters_count > rs.last_read_chapters_count
+                ORDER BY w.last_synced_at DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+            return self._hydrate_work_blurbs(conn, rows)
+
     def get_continue_reading(self, limit: int = 5) -> list[dict[str, Any]]:
         with self.connect() as conn:
             rows = conn.execute(
@@ -1299,20 +1352,68 @@ class ArchiveDB:
     ) -> None:
         now = utc_now_iso()
         with self.connect() as conn:
+            w_row = conn.execute(
+                "SELECT chapters_count FROM works WHERE work_id = ?", (int(work_id),)
+            ).fetchone()
+            curr_total_ch = int(w_row["chapters_count"]) if w_row else int(chapter_number)
             conn.execute(
                 """
                 INSERT INTO reading_state (
                     work_id, last_chapter_number, last_ao3_chapter_id,
-                    visit_count, last_read_at, marked_for_later_local
-                ) VALUES (?, ?, ?, 1, ?, 1)
+                    visit_count, last_read_at, marked_for_later_local,
+                    last_scroll_percent, last_read_chapters_count
+                ) VALUES (?, ?, ?, 1, ?, 1, 0.0, ?)
                 ON CONFLICT(work_id) DO UPDATE SET
+                    last_scroll_percent = CASE
+                        WHEN reading_state.last_chapter_number = excluded.last_chapter_number
+                        THEN reading_state.last_scroll_percent
+                        ELSE 0.0
+                    END,
                     last_chapter_number = excluded.last_chapter_number,
                     last_ao3_chapter_id = COALESCE(excluded.last_ao3_chapter_id, reading_state.last_ao3_chapter_id),
                     visit_count = reading_state.visit_count + 1,
+                    last_read_at = excluded.last_read_at,
+                    last_read_chapters_count = MAX(reading_state.last_read_chapters_count, excluded.last_read_chapters_count)
+                """,
+                (int(work_id), int(chapter_number), ao3_chapter_id, now, curr_total_ch),
+            )
+
+    def update_scroll_progress(
+        self, work_id: int, chapter_number: int, scroll_percent: float
+    ) -> None:
+        """Persist exact mid-chapter scroll percentage (0..100) for cross-device resume."""
+        pct = max(0.0, min(100.0, float(scroll_percent)))
+        now = utc_now_iso()
+        with self.connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO reading_state (
+                    work_id, last_chapter_number, visit_count, last_read_at,
+                    marked_for_later_local, last_scroll_percent
+                ) VALUES (?, ?, 1, ?, 1, ?)
+                ON CONFLICT(work_id) DO UPDATE SET
+                    last_chapter_number = excluded.last_chapter_number,
+                    last_scroll_percent = excluded.last_scroll_percent,
                     last_read_at = excluded.last_read_at
                 """,
-                (work_id, int(chapter_number), ao3_chapter_id, now),
+                (int(work_id), int(chapter_number), now, round(pct, 1)),
             )
+
+    def export_online_backup_bytes(self) -> bytes:
+        """Create a consistent single-file SQLite snapshot using sqlite3's online backup API."""
+        with tempfile.NamedTemporaryFile(suffix=".sqlite3", delete=False) as tmp:
+            tmp_path = Path(tmp.name)
+        try:
+            src = sqlite3.connect(str(self.db_path), timeout=30.0)
+            dst = sqlite3.connect(str(tmp_path))
+            try:
+                src.backup(dst)
+            finally:
+                dst.close()
+                src.close()
+            return tmp_path.read_bytes()
+        finally:
+            tmp_path.unlink(missing_ok=True)
 
     def toggle_marked_for_later_local(
         self, work_id: int, mark_for_later: bool

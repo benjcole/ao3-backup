@@ -1,0 +1,31 @@
+/* ==========================================================================
+   AO3 "Warm Sepia / Paper" Site Skin (Zero-Glare Daytime & Tablet Reading)
+   ========================================================================== */
+
+:root {
+  --ao3-accent: #8b2e16;
+  --ao3-accent-dark: #661f0d;
+  --ao3-bg: #f4ecd8;
+  --ao3-surface: #eae0c8;
+  --ao3-meta-bg: #e6dbc0;
+  --ao3-card-bg: #f8f1e0;
+  --ao3-text: #362a1f;
+  --ao3-muted: #6e5d4d;
+  --ao3-border: #cbbda0;
+  --ao3-border-light: #d8ccb2;
+  --ao3-link: #4a2012;
+  --ao3-link-underline: #9b886e;
+  --ao3-rel-bg: #e5d9be;
+  --ao3-btn-top: #fbf6ea;
+  --ao3-btn-bottom: #e2d5b8;
+  --ao3-btn-text: #362a1f;
+  --ao3-btn-border: #bba98a;
+  --ao3-notice-bg: #e4ead7;
+  --ao3-notice-border: #9cb080;
+  --ao3-notice-text: #283a15;
+}
+
+#search-bar input.text {
+  background: #fbf7ec;
+  color: #362a1f;
+}

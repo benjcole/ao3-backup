@@ -73,6 +73,10 @@
     <dd class="language">{{ work.language }}</dd>
     <dt class="words">Words:</dt>
     <dd class="words">{{ work.words | num }}</dd>
+    <dt class="readtime">Read time:</dt>
+    <dd class="readtime">
+      {% if work.reading_minutes >= 60 %}~{{ (work.reading_minutes / 60) | round(1) }} hr{% else %}~{{ work.reading_minutes }} min{% endif %}
+    </dd>
     <dt class="chapters">Chapters:</dt>
     <dd class="chapters">
       {% if work.chapters_count > 1 %}
@@ -125,9 +129,15 @@
       <span class="badge" title="Kept permanently in your local archive">Archived Locally</span>
       {% endif %}
 
+      {% if work.unread_new_chapters and work.unread_new_chapters > 0 %}
+      <a class="badge unread-new" href="/works/{{ work.work_id }}/chapters/{{ (work.reading.last_read_chapters_count or 0) + 1 }}" style="border-bottom: none;">
+        +{{ work.unread_new_chapters }} new ch!
+      </a>
+      {% endif %}
+
       {% if work.reading.visit_count > 0 %}
       <span>
-        · Read {{ work.reading.visit_count }}x (last: Ch. {{ work.reading.last_chapter_number }}
+        · Read {{ work.reading.visit_count }}x (last: Ch. {{ work.reading.last_chapter_number }}{% if work.reading.last_scroll_percent and work.reading.last_scroll_percent >= 3 %} @ {{ work.reading.last_scroll_percent | int }}%{% endif %}
         {% if work.reading.last_read_at %}on {{ work.reading.last_read_at[:10] | ao3_date }}{% endif %})
       </span>
       {% elif work.ao3_last_visited_text %}
@@ -136,8 +146,12 @@
     </div>
 
     <ul class="actions">
-      {% if work.reading.visit_count > 0 and work.chapters_count > 1 and work.reading.last_chapter_number > 1 %}
-      <li><a href="/works/{{ work.work_id }}/chapters/{{ work.reading.last_chapter_number }}">Resume Ch. {{ work.reading.last_chapter_number }}</a></li>
+      {% if work.reading.visit_count > 0 and (work.reading.last_chapter_number > 1 or (work.reading.last_scroll_percent and work.reading.last_scroll_percent >= 3)) %}
+      <li>
+        <a href="/works/{{ work.work_id }}/chapters/{{ work.reading.last_chapter_number }}?resume=1">
+          Resume Ch. {{ work.reading.last_chapter_number }}{% if work.reading.last_scroll_percent and work.reading.last_scroll_percent >= 3 %} ({{ work.reading.last_scroll_percent | int }}%){% endif %}
+        </a>
+      </li>
       {% endif %}
       <li>
         <form action="/works/{{ work.work_id }}/mark" method="post">

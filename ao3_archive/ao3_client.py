@@ -21,6 +21,7 @@ from ao3_archive.parser import (
     parse_chapter_index_entries,
     parse_chapter_index_html,
     parse_marked_for_later_page,
+    parse_series_page,
     parse_work_html,
 )
 
@@ -333,6 +334,37 @@ class AO3Client:
                 break
 
         return all_stubs, deleted_count
+
+    def fetch_series_stubs(
+        self, series_id: int, max_pages: int = 25
+    ) -> list[MarkedWorkStub]:
+        """Walk /series/<series_id> on AO3 and return all work stubs belonging to that series."""
+        all_stubs: list[MarkedWorkStub] = []
+        seen_ids: set[int] = set()
+        for page in range(1, max_pages + 1):
+            path = f"/series/{int(series_id)}?page={page}"
+            resp = self._request("GET", path, allow_redirects=True)
+            if (
+                "/users/login" in resp.url or "registered users of the Archive" in resp.text
+            ) and (self.username and (self.password or self.session_cookie)):
+                self.ensure_logged_in()
+                resp = self._request("GET", path, allow_redirects=True)
+
+            if resp.status_code == 404:
+                raise LookupError(f"Series #{series_id} returned 404 Not Found on AO3.")
+            if resp.status_code != 200:
+                raise RuntimeError(
+                    f"Failed to fetch series #{series_id} page {page}: HTTP {resp.status_code}"
+                )
+
+            page_stubs, has_next, _ = parse_series_page(resp.text)
+            for stub in page_stubs:
+                if not stub.is_deleted and stub.work_id and stub.work_id not in seen_ids:
+                    seen_ids.add(stub.work_id)
+                    all_stubs.append(stub)
+            if not has_next or not page_stubs:
+                break
+        return all_stubs
 
     def fetch_work(self, work_id: int) -> dict[str, Any]:
         """Download and parse a full AO3 work (all chapters, tags, series, workskin)."""

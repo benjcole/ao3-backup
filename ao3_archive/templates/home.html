@@ -31,6 +31,20 @@
 
 <div class="home-grid">
   <div>
+    {% if updated_unread_works %}
+    <div style="margin-bottom: 1.85em;">
+      <div class="page-heading-bar">
+        <h2 class="heading">New Chapters Unread</h2>
+        <span style="font-size: 0.88rem; color: var(--ao3-muted);">WIPs updated since you last read them</span>
+      </div>
+      <ol class="work index group">
+        {% for work in updated_unread_works %}
+          {% include "_blurb.html" %}
+        {% endfor %}
+      </ol>
+    </div>
+    {% endif %}
+
     {% if continue_reading %}
     <div style="margin-bottom: 1.75em;">
       <div class="page-heading-bar">

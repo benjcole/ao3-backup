@@ -769,6 +769,52 @@ class SyncManager:
         self._update_state(pending_queue_count=len(self._cached_pending_queue))
         return {"action": action, "work": parsed}
 
+    def queue_series_works(
+        self, series_id: int, *, start_sync: bool = True
+    ) -> dict[str, Any]:
+        """
+        Discover all works in an AO3 series (/series/<id>), queue any missing/outdated parts
+        into the Catch-Up queue, and kick off a background catch-up pull if idle.
+        """
+        client = self._client_factory(self.config, self.db)
+        stubs = client.fetch_series_stubs(int(series_id))
+        existing_queued = {item.work_id for item in self._cached_pending_queue}
+        queued_new = 0
+        already_archived = 0
+
+        for stub in stubs:
+            digest = self.db.get_work_sync_digest(stub.work_id)
+            needs_pull = (
+                digest is None
+                or stub.chapters_count > int(digest["chapters_count"])
+            )
+            if not needs_pull:
+                already_archived += 1
+                continue
+            if stub.work_id not in existing_queued:
+                self._cached_pending_queue.append(
+                    PendingWorkItem(
+                        work_id=stub.work_id,
+                        reason=f"series #{series_id}",
+                        est_words=int(stub.words or 0),
+                        stub_chapters=int(stub.chapters_count or 1),
+                    )
+                )
+                existing_queued.add(stub.work_id)
+                queued_new += 1
+
+        self._cached_pending_queue = self._order_queue(self._cached_pending_queue)
+        self._update_state(pending_queue_count=len(self._cached_pending_queue))
+
+        if start_sync and len(self._cached_pending_queue) > 0 and not self._lock.locked():
+            self.trigger_async_sync(trigger_source="catchup", max_downloads=1)
+
+        return {
+            "total_in_series": len(stubs),
+            "queued_count": queued_new,
+            "already_archived": already_archived,
+        }
+
     # ------------------------------------------------------------------
     # Adaptive Two-Speed Background Scheduler (Catch-Up / Idle / Cooldown)
     # ------------------------------------------------------------------

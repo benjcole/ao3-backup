@@ -1,0 +1,40 @@
+/* ==========================================================================
+   AO3 "OLED Pure Black" Site Skin (True #000000 for Phone OLED Night Reading)
+   ========================================================================== */
+
+:root {
+  --ao3-accent: #6aa4de;
+  --ao3-accent-dark: #3a6ea5;
+  --ao3-bg: #000000;
+  --ao3-surface: #0e0e0e;
+  --ao3-meta-bg: #111111;
+  --ao3-card-bg: #080808;
+  --ao3-text: #dcdcdc;
+  --ao3-muted: #969696;
+  --ao3-border: #2c2c2c;
+  --ao3-border-light: #202020;
+  --ao3-link: #9cc8f5;
+  --ao3-link-underline: #446688;
+  --ao3-rel-bg: #161d24;
+  --ao3-btn-top: #1c1c1c;
+  --ao3-btn-bottom: #0d0d0d;
+  --ao3-btn-text: #e0e0e0;
+  --ao3-btn-border: #383838;
+  --ao3-notice-bg: #0d1d2c;
+  --ao3-notice-border: #2c5882;
+  --ao3-notice-text: #c6e1fa;
+  --ao3-caution-bg: #2a0e0e;
+  --ao3-caution-border: #7a3030;
+  --ao3-caution-text: #ffd2d2;
+}
+
+#header nav.primary,
+#footer {
+  background: linear-gradient(180deg, #122234 0%, #09121c 100%);
+}
+
+#search-bar input.text {
+  background: #0b0b0b;
+  color: #e2e2e2;
+  border-color: #3a3a3a;
+}

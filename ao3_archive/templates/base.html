@@ -1,16 +1,21 @@
 <!DOCTYPE html>
-<html lang="en" data-server-font-px="{{ active_font_size }}" style="--ao3-base-size: {{ active_font_size }}px; --ao3-font-family: {{ active_font_stack }};">
+<html lang="en" data-server-font-px="{{ active_font_size }}" style="--ao3-base-size: {{ active_font_size }}px; --ao3-font-family: {{ active_font_stack }}; --ao3-reader-line-height: {{ active_line_height }}; --ao3-para-spacing: {{ active_para_spacing }}em;">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#990000" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>{% block title %}Archive of Our Own{% endblock %} [Local AO3 Backup]</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
+  <link rel="apple-touch-icon" href="/static/favicon.svg" />
+  <link rel="manifest" href="/manifest.webmanifest" />
   {% if active_font == 'opendyslexic' %}
   <link rel="preload" href="/static/fonts/OpenDyslexic-Regular.woff2" as="font" type="font/woff2" crossorigin />
   {% endif %}
-  <link rel="stylesheet" href="/static/css/ao3.css" />
+  <link rel="stylesheet" href="/static/css/ao3.css?v={{ static_v }}" />
   {% if active_skin and active_skin != 'default' %}
-  <link rel="stylesheet" href="/static/css/skin-{{ active_skin }}.css" />
+  <link rel="stylesheet" href="/static/css/skin-{{ active_skin }}.css?v={{ static_v }}" />
   {% endif %}
   <script>
     (function () {
@@ -143,6 +148,11 @@
         localStorage.setItem('ao3_base_px', String(next));
       } catch (e) {}
     };
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('/sw.js').catch(function () {});
+      });
+    }
   </script>
 </body>
 </html>

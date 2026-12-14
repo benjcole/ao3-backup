@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import io
+import json
+import sqlite3
 import tempfile
 import unittest
 import zipfile
@@ -34,6 +36,10 @@ class FakeAO3Client:
         self.fetched_single_chapters: list[tuple[int, int]] = []
         self.checked_index_ids: list[int] = []
         self.marked_for_later_calls: int = 0
+        self.series_stubs_map: dict[int, list[MarkedWorkStub]] = {}
+
+    def fetch_series_stubs(self, series_id: int) -> list[MarkedWorkStub]:
+        return list(self.series_stubs_map.get(int(series_id), []))
 
     def fetch_marked_for_later(self) -> tuple[list[MarkedWorkStub], int]:
         self.marked_for_later_calls += 1
@@ -98,16 +104,25 @@ def call_wsgi(
     *,
     query: str = "",
     form: dict[str, str] | None = None,
+    json_body: dict[str, Any] | None = None,
     cookies: dict[str, str] | None = None,
 ) -> tuple[int, dict[str, str], bytes]:
-    body_bytes = urlencode(form).encode("utf-8") if form else b""
+    if json_body is not None:
+        body_bytes = json.dumps(json_body).encode("utf-8")
+        ctype = "application/json"
+    elif form is not None:
+        body_bytes = urlencode(form).encode("utf-8")
+        ctype = "application/x-www-form-urlencoded"
+    else:
+        body_bytes = b""
+        ctype = ""
     decoded_path = unquote(path)
     environ: dict[str, Any] = {
         "REQUEST_METHOD": method.upper(),
         "PATH_INFO": decoded_path.encode("utf-8").decode("latin-1"),
         "QUERY_STRING": query,
         "CONTENT_LENGTH": str(len(body_bytes)),
-        "CONTENT_TYPE": "application/x-www-form-urlencoded" if form else "",
+        "CONTENT_TYPE": ctype,
         "wsgi.input": io.BytesIO(body_bytes),
     }
     if cookies:
@@ -600,6 +615,127 @@ class EndToEndArchiveTestCase(unittest.TestCase):
         # FTS5 finds prose from BOTH old Chapter 1 and delta-fetched Chapter 4!
         self.assertEqual(self.db.search_works(WorkFilter(query="observatory"))["total"], 1)
         self.assertEqual(self.db.search_works(WorkFilter(query="Chronometer"))["total"], 1)
+
+    def test_overflow_wbr_scroll_sync_pwa_skins_series_and_backup(self) -> None:
+        # 1. Seed a work whose chapter has a giant unbroken laugh/dash line + &nbsp; run + long href
+        w = parse_work_html(SAMPLE_MULTI_CHAPTER_WORK_HTML, 1001)
+        w["chapters"][1]["content_html"] = (
+            '<p>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<em>"HAHAHAHAHAHAHAHAHAHAHAHAHAHAHAHAHAHA!"</em></p>'
+            "<p>------------------------------------------------------------------------</p>"
+            '<p><a href="/works/1001/very_long_attribute_url_that_must_stay_intact_1234567890">Link</a></p>'
+        )
+        self.db.upsert_work(w, on_ao3_to_read=True)
+
+        st, _, ch_body = call_wsgi(self.app, "GET", "/works/1001/chapters/2")
+        self.assertEqual(st, 200)
+        # Cache-busting ?v= query string on CSS links (bypasses Cloudflare & mobile browser stale cache)
+        self.assertIn(b"/static/css/ao3.css?v=", ch_body)
+        # Long unbroken tokens get <wbr> soft breaks while HTML tag attributes stay untouched!
+        self.assertIn(b'"HAHAHAHAHAH<wbr>', ch_body)
+        self.assertIn(b"------------<wbr>------------", ch_body)
+        self.assertIn(
+            b'href="/works/1001/very_long_attribute_url_that_must_stay_intact_1234567890"',
+            ch_body,
+        )
+        self.assertNotIn(b"&nbsp;&nbsp;&nbsp;&nbsp;", ch_body)
+        # Reading progress bar & estimated read time present
+        self.assertIn(b'id="reading-progress-bar"', ch_body)
+        self.assertIn(b"min read", ch_body)
+
+        # 2. Cross-device mid-chapter scroll sync API & resume banner
+        st, _, prog_json = call_wsgi(
+            self.app,
+            "POST",
+            "/api/works/1001/progress",
+            json_body={"chapter_number": 2, "scroll_percent": 64.4},
+        )
+        self.assertEqual(st, 200)
+        self.assertIn(b'"ok": true', prog_json)
+
+        st, _, ch_resume = call_wsgi(self.app, "GET", "/works/1001/chapters/2")
+        self.assertEqual(st, 200)
+        self.assertIn(b"Jump to 64%", ch_resume)
+
+        # 3. "New Chapters Unread" shelf when WIP adds Chapter 3 after user read Chapter 2
+        w_updated = dict(w)
+        w_updated["chapters"] = list(w["chapters"]) + [
+            {
+                "chapter_number": 3,
+                "ao3_chapter_id": 90003,
+                "title": "New Horizon",
+                "published_at": "2026-12-14",
+                "summary_html": "",
+                "start_notes_html": "",
+                "end_notes_html": "",
+                "content_html": "<p>Brand new unread chapter!</p>",
+                "words": 1500,
+            }
+        ]
+        w_updated["chapters_count"] = 3
+        self.db.upsert_work(w_updated, on_ao3_to_read=True)
+
+        st, _, home_body = call_wsgi(self.app, "GET", "/")
+        self.assertEqual(st, 200)
+        self.assertIn(b"New Chapters Unread", home_body)
+        self.assertIn(b"+1 new ch!", home_body)
+
+        # 4. Custom Line Height, Paragraph Spacing, Sepia & OLED Skins
+        for skin_css in ("/static/css/skin-sepia.css", "/static/css/skin-oled.css"):
+            st, _, css_bytes = call_wsgi(self.app, "GET", skin_css)
+            self.assertEqual(st, 200, skin_css)
+            self.assertGreater(len(css_bytes), 100)
+
+        st, _, _ = call_wsgi(
+            self.app,
+            "POST",
+            "/sync/settings",
+            form={
+                "default_font": "opendyslexic",
+                "default_font_size": "21",
+                "default_line_height": "2.35",
+                "default_para_spacing": "2.4",
+                "default_skin": "oled",
+            },
+        )
+        self.assertEqual(st, 303)
+        st, _, styled_home = call_wsgi(self.app, "GET", "/")
+        self.assertIn(b"--ao3-reader-line-height: 2.35;", styled_home)
+        self.assertIn(b"--ao3-para-spacing: 2.4em;", styled_home)
+        self.assertIn(b"/static/css/skin-oled.css?v=", styled_home)
+
+        # 5. PWA Manifest & Offline Service Worker
+        st, hdrs, manifest_bytes = call_wsgi(self.app, "GET", "/manifest.webmanifest")
+        self.assertEqual(st, 200)
+        self.assertIn("manifest+json", hdrs.get("Content-Type", ""))
+        self.assertIn(b'"display": "standalone"', manifest_bytes)
+
+        st, hdrs, sw_bytes = call_wsgi(self.app, "GET", "/sw.js")
+        self.assertEqual(st, 200)
+        self.assertEqual(hdrs.get("Service-Worker-Allowed"), "/")
+        self.assertIn(b"PRECACHE_URLS", sw_bytes)
+
+        # 6. Online SQLite Backup Download & Series Auto-Complete Queueing
+        st, hdrs, sqlite_bytes = call_wsgi(self.app, "GET", "/sync/backup.sqlite3")
+        self.assertEqual(st, 200)
+        self.assertEqual(sqlite_bytes[:16], b"SQLite format 3\x00")
+        with tempfile.NamedTemporaryFile(suffix=".sqlite3") as tmp_f:
+            tmp_f.write(sqlite_bytes)
+            tmp_f.flush()
+            bcon = sqlite3.connect(tmp_f.name)
+            cnt = bcon.execute("SELECT COUNT(*) FROM works").fetchone()[0]
+            bcon.close()
+            self.assertEqual(cnt, 1)
+
+        w999 = parse_work_html(SAMPLE_SINGLE_CHAPTER_WORK_HTML, 999)
+        self.fake_client.works_payloads[999] = w999
+        self.fake_client.series_stubs_map[555] = [
+            MarkedWorkStub(work_id=999, title="Part 1", chapters_count=1, words=3800),
+            MarkedWorkStub(work_id=1001, title="Part 2", chapters_count=3, words=15750),
+        ]
+        info = self.sync_mgr.queue_series_works(555, start_sync=False)
+        self.assertEqual(info["total_in_series"], 2)
+        self.assertEqual(info["already_archived"], 1)
+        self.assertEqual(info["queued_count"], 1)
 
 
 if __name__ == "__main__":

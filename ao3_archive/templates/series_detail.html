@@ -7,6 +7,12 @@
     <p class="page-subheading">Series #{{ series.series_id }} · {{ series.works_count }} archived work(s) · {{ series.total_words | num }} total words</p>
   </div>
   <ul class="actions">
+    <li>
+      <form action="/series/{{ series.series_id }}/sync" method="post">
+        <input type="hidden" name="next" value="/series/{{ series.series_id }}" />
+        <button class="btn btn-primary" type="submit">Download All Parts of This Series</button>
+      </form>
+    </li>
     <li><a href="{{ ao3_base_url }}/series/{{ series.series_id }}" target="_blank" rel="noopener">View Series on Live AO3 ↗</a></li>
   </ul>
 </div>
