@@ -31,6 +31,34 @@ AVAILABLE_SKINS = {
     "low_vision": "Low Vision Default",
 }
 
+AVAILABLE_FONTS: dict[str, tuple[str, str]] = {
+    "opendyslexic": (
+        "OpenDyslexic (Dyslexia-Friendly)",
+        "'OpenDyslexic', Verdana, Helvetica, sans-serif",
+    ),
+    "sans": (
+        "Verdana / Clean Sans-Serif",
+        "Verdana, 'Lucida Grande', 'Segoe UI', Helvetica, Arial, sans-serif",
+    ),
+    "serif": (
+        "Georgia / Classic Book Serif",
+        "Georgia, 'Palatino Linotype', 'Book Antiqua', 'Times New Roman', serif",
+    ),
+    "system": (
+        "Device System UI Font",
+        "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+    ),
+    "mono": (
+        "Monospace",
+        "ui-monospace, 'Cascadia Code', 'Fira Mono', Consolas, monospace",
+    ),
+}
+
+DEFAULT_FONT_ID = "opendyslexic"
+DEFAULT_FONT_SIZE_PX = 19
+MIN_FONT_SIZE_PX = 12
+MAX_FONT_SIZE_PX = 36
+
 
 def encode_ao3_tag(tag_name: str) -> str:
     """Encode AO3 tag names for /tags/<tag>/works URLs using AO3's *s* slash convention."""
@@ -198,6 +226,7 @@ def create_app(
         warning_icon=warning_icon_info,
         complete_icon=complete_icon_info,
         available_skins=AVAILABLE_SKINS,
+        available_fonts={k: v[0] for k, v in AVAILABLE_FONTS.items()},
     )
 
     web = WebApp(static_dir=STATIC_DIR)
@@ -213,6 +242,27 @@ def create_app(
         db_skin = archive_db.get_setting("default_skin", "default")
         return db_skin if db_skin in AVAILABLE_SKINS else "default"
 
+    def get_active_font(req: Request) -> tuple[str, str]:
+        cookie_font = req.cookies.get("ao3_font", "")
+        font_id = (
+            cookie_font
+            if cookie_font in AVAILABLE_FONTS
+            else archive_db.get_setting("default_font", DEFAULT_FONT_ID)
+        )
+        if font_id not in AVAILABLE_FONTS:
+            font_id = DEFAULT_FONT_ID
+        return font_id, AVAILABLE_FONTS[font_id][1]
+
+    def get_active_font_size(req: Request) -> int:
+        raw = req.cookies.get("ao3_font_size", "") or archive_db.get_setting(
+            "default_font_size", str(DEFAULT_FONT_SIZE_PX)
+        )
+        try:
+            px = int(str(raw).strip())
+        except ValueError:
+            px = DEFAULT_FONT_SIZE_PX
+        return max(MIN_FONT_SIZE_PX, min(MAX_FONT_SIZE_PX, px))
+
     def render(
         req: Request,
         template_name: str,
@@ -224,9 +274,14 @@ def create_app(
         eff_creds = sync_mgr.get_effective_credentials()
         flash_msg = req.cookies.get("ao3_flash", "")
         flash_kind = req.cookies.get("ao3_flash_kind", "notice")
+        active_font, active_font_stack = get_active_font(req)
+        active_font_size = get_active_font_size(req)
         base_ctx = {
             "req": req,
             "active_skin": get_active_skin(req),
+            "active_font": active_font,
+            "active_font_stack": active_font_stack,
+            "active_font_size": active_font_size,
             "ao3_username": eff_creds["username"],
             "ao3_base_url": cfg.ao3_base_url,
             "sync_status": sync_mgr.get_status(),
@@ -691,6 +746,8 @@ def create_app(
         delay = req.form.get("request_delay_seconds", "").strip()
         check_wips = "true" if req.form.get("check_wips_on_sync") else "false"
         default_skin = req.form.get("default_skin", "default").strip()
+        default_font = req.form.get("default_font", "").strip()
+        default_font_size_raw = req.form.get("default_font_size", "").strip()
 
         if username:
             updates["ao3_username"] = username
@@ -719,11 +776,28 @@ def create_app(
         updates["check_wips_on_sync"] = check_wips
         if default_skin in AVAILABLE_SKINS:
             updates["default_skin"] = default_skin
+        if default_font in AVAILABLE_FONTS:
+            updates["default_font"] = default_font
+
+        saved_font_size: int | None = None
+        if default_font_size_raw:
+            try:
+                saved_font_size = max(
+                    MIN_FONT_SIZE_PX,
+                    min(MAX_FONT_SIZE_PX, int(float(default_font_size_raw))),
+                )
+                updates["default_font_size"] = str(saved_font_size)
+            except ValueError:
+                pass
 
         archive_db.set_settings(updates)
         resp = redirect_with_flash("/sync", "Settings saved.")
         if default_skin in AVAILABLE_SKINS:
             resp.set_cookie("ao3_skin", default_skin)
+        if default_font in AVAILABLE_FONTS:
+            resp.set_cookie("ao3_font", default_font)
+        if saved_font_size is not None:
+            resp.set_cookie("ao3_font_size", str(saved_font_size))
         return resp
 
     @web.route("/api/sync/status")

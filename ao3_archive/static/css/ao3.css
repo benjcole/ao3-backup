@@ -73,11 +73,18 @@
 
 html {
   font-size: var(--ao3-base-size);
+  max-width: 100%;
+  overflow-x: hidden;
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
   margin: 0;
   padding: 0;
+  max-width: 100%;
+  overflow-x: hidden;
+  overflow-x: clip;
   background: var(--ao3-bg);
   color: var(--ao3-text);
   font-family: var(--ao3-font-family);
@@ -85,6 +92,67 @@ body {
   line-height: 1.78;
   letter-spacing: 0.02em;
   word-spacing: 0.08em;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+#outer {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+/* Prevent long unbroken strings (e.g. "------------------------------------------------",
+   long URLs, Zalgo text, or compound tags) from overflowing ANY page on phones or tablets */
+#main,
+#workskin,
+.userstuff,
+blockquote,
+li.work.blurb.group,
+dl.work.meta.group,
+.panel-box,
+aside.filters-box,
+.flash,
+.kudos-message,
+p,
+li,
+dd,
+dt,
+td,
+th,
+a,
+h1,
+h2,
+h3,
+h4,
+h5,
+pre,
+code {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* Allow all CSS Grid and Flexbox items to shrink below intrinsic min-content width */
+.home-grid > *,
+.browse-layout > *,
+.fandom-grid > *,
+.stats-strip > *,
+.range-pair > *,
+.form-row > *,
+.footer-columns > *,
+dl.work.meta.group > *,
+#header .header-top > *,
+#header nav.primary > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+img,
+svg,
+video,
+canvas,
+iframe {
+  max-width: 100%;
+  height: auto;
 }
 
 p {
@@ -275,6 +343,7 @@ input, select, textarea, button {
   display: flex;
   align-items: center;
   gap: 0.4em;
+  max-width: 100%;
 }
 
 #search-bar input.text {
@@ -283,6 +352,8 @@ input, select, textarea, button {
   padding: 0.32em 0.85em;
   font-size: 0.9rem;
   width: 15.5em;
+  max-width: 100%;
+  min-width: 0;
   background: #fff;
   color: #111;
 }
@@ -847,7 +918,37 @@ details.download-menu ul.download-options {
   border: 1px solid var(--ao3-border);
   box-shadow: 0 3px 8px rgba(0, 0, 0, 0.16);
   min-width: 10em;
+  max-width: calc(100vw - 2rem);
   padding: 0.3em 0;
+}
+
+.chapter-jump-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 3px);
+  z-index: 30;
+  background: var(--ao3-card-bg);
+  border: 1px solid var(--ao3-border);
+  padding: 0.65em;
+  width: min(20em, calc(100vw - 2rem));
+  max-width: calc(100vw - 2rem);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.16);
+}
+
+.chapter-jump-form {
+  display: flex;
+  gap: 0.35em;
+  margin-bottom: 0.45em;
+}
+
+.chapter-jump-form select {
+  flex: 1;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.3em;
+  background: var(--ao3-bg);
+  color: var(--ao3-text);
+  border: 1px solid var(--ao3-border);
 }
 
 details.download-menu ul.download-options li a {
@@ -982,6 +1083,20 @@ dl.work.meta.group dl.stats dd {
   border-top: 2px solid var(--ao3-border);
   width: 40%;
   margin: 2.5em auto;
+}
+
+#workskin table,
+.userstuff table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+#workskin pre,
+.userstuff pre {
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: pre-wrap;
 }
 
 #feedback {
@@ -1156,6 +1271,159 @@ table.ao3-table td {
 
 table.ao3-table th {
   background: var(--ao3-meta-bg);
+}
+
+.fandom-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20em), 1fr));
+  gap: 1.1em;
+}
+
+.inline-fetch-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45em;
+}
+
+.inline-fetch-form input[type="text"] {
+  flex: 1 1 12em;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.42em 0.6em;
+  border: 1px solid var(--ao3-border);
+  background: var(--ao3-bg);
+  color: var(--ao3-text);
+}
+
+.table-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* ==========================================================================
+   Tablet & Phone Responsive Breakpoints
+   ========================================================================== */
+@media (max-width: 1024px) {
+  #header .header-top,
+  #header nav.primary,
+  #main,
+  #footer {
+    padding-left: 1.15em;
+    padding-right: 1.15em;
+  }
+
+  .browse-layout,
+  .home-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #workskin,
+  dl.work.meta.group,
+  #feedback {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  #header .header-top,
+  #header nav.primary,
+  #main,
+  #footer {
+    padding-left: 0.78em;
+    padding-right: 0.78em;
+  }
+
+  #header h1.heading {
+    font-size: 1.2rem;
+  }
+
+  #greeting {
+    width: 100%;
+    gap: 0.35em;
+    font-size: 0.84rem;
+  }
+
+  #header nav.primary {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  #header nav.primary ul.navigation {
+    width: 100%;
+  }
+
+  #header nav.primary ul.navigation li a {
+    padding: 0.34em 0.6em;
+    font-size: 0.88rem;
+  }
+
+  #search-bar {
+    width: 100%;
+  }
+
+  #search-bar input.text {
+    flex: 1;
+    width: auto;
+  }
+
+  .stats-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6em;
+  }
+
+  li.work.blurb.group {
+    padding: 0.85em 0.85em 0.8em;
+  }
+
+  .blurb .header.module {
+    padding-left: 64px;
+  }
+
+  .blurb .header h4.heading {
+    margin-right: 0;
+    font-size: 1.06rem;
+  }
+
+  .blurb .header p.datetime {
+    position: static;
+    margin-top: 0.25em;
+  }
+
+  blockquote.userstuff.summary,
+  #workskin blockquote.userstuff {
+    margin-left: 0.3em;
+    padding-left: 0.7em;
+  }
+
+  .blurb dl.stats {
+    justify-content: flex-start;
+  }
+
+  .work-nav-bar {
+    justify-content: flex-start;
+  }
+
+  .chapter-jump-popover,
+  details.download-menu ul.download-options {
+    left: 0;
+    right: auto;
+  }
+
+  dl.work.meta.group,
+  .panel-box,
+  .ao3-form fieldset {
+    padding: 0.85em 0.9em;
+  }
+
+  ul.fandom-columns {
+    columns: 1;
+  }
+
+  .range-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* ==========================================================================

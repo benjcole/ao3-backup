@@ -36,9 +36,9 @@
       <li>
         <details class="download-menu">
           <summary>Chapter Index ▾</summary>
-          <div style="position: absolute; right: 0; top: calc(100% + 2px); z-index: 30; background: var(--ao3-card-bg); border: 1px solid var(--ao3-border); padding: 0.6em; min-width: 17em; box-shadow: 0 3px 8px rgba(0,0,0,0.16);">
-            <form action="/works/{{ work.work_id }}" method="get" style="display: flex; gap: 0.35em; margin-bottom: 0.45em;">
-              <select name="chapter" style="flex: 1; padding: 0.25em;" onchange="this.form.submit()">
+          <div class="chapter-jump-popover">
+            <form class="chapter-jump-form" action="/works/{{ work.work_id }}" method="get">
+              <select name="chapter" onchange="this.form.submit()">
                 {% for ch in chapters %}
                 <option value="{{ ch.chapter_number }}" {% if selected_chapter and selected_chapter.chapter_number == ch.chapter_number %}selected{% endif %}>
                   {{ ch.chapter_number }}. {{ ch.title if ch.title else ('Chapter ' ~ ch.chapter_number) }}
@@ -47,7 +47,7 @@
               </select>
               <button class="btn" type="submit">Go</button>
             </form>
-            <a href="/works/{{ work.work_id }}/navigate" style="font-size: 0.85em;">Full-page index ({{ chapters | length }} chapters)</a>
+            <a href="/works/{{ work.work_id }}/navigate" style="font-size: 0.88em;">Full-page index ({{ chapters | length }} chapters)</a>
           </div>
         </details>
       </li>

@@ -59,12 +59,11 @@
       <p style="font-size: 0.86em; margin-top: 0;">
         Want to grab an individual fic immediately without adding it to Marked for Later first? Paste its AO3 URL or numeric Work ID below:
       </p>
-      <form action="/sync/fetch-work" method="post" style="display: flex; gap: 0.5em;">
+      <form class="inline-fetch-form" action="/sync/fetch-work" method="post">
         <input
           type="text"
           name="work_url_or_id"
           placeholder="https://archiveofourown.org/works/12345678 or 12345678"
-          style="flex: 1; padding: 0.42em 0.6em; border: 1px solid var(--ao3-border); background: var(--ao3-bg); color: var(--ao3-text);"
           required
         />
         <button class="btn btn-primary" type="submit">Download Work</button>
@@ -74,7 +73,7 @@
     <div class="panel-box">
       <h3 class="heading">Recent Sync History</h3>
       {% if recent_runs %}
-      <div style="overflow-x: auto;">
+      <div class="table-scroll">
         <table class="ao3-table">
           <thead>
             <tr>
@@ -196,6 +195,23 @@
             <input type="checkbox" name="check_wips_on_sync" value="1" {% if eff_creds.check_wips_on_sync %}checked{% endif %} />
             Check incomplete works (WIPs) in archive for new chapters during sync
           </label>
+        </div>
+
+        <div class="form-row">
+          <label for="cfg_font"><strong>Font Family</strong></label>
+          <select id="cfg_font" name="default_font">
+            {% for font_id, font_label in available_fonts.items() %}
+            <option value="{{ font_id }}" {% if active_font == font_id %}selected{% endif %}>{{ font_label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="form-row">
+          <label for="cfg_font_size"><strong>Font Size (px)</strong></label>
+          <div>
+            <input type="number" id="cfg_font_size" name="default_font_size" min="12" max="36" step="1" value="{{ active_font_size }}" />
+            <small style="color: var(--ao3-muted);">Base size in pixels (12–36, default 19). Reader prose scales proportionally.</small>
+          </div>
         </div>
 
         <div class="form-row">

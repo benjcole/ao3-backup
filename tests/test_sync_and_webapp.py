@@ -427,6 +427,37 @@ class EndToEndArchiveTestCase(unittest.TestCase):
         st, _, sync_page = call_wsgi(self.app, "GET", "/sync")
         self.assertEqual(st, 200)
         self.assertIn(b"Sync Next 1 Work", sync_page)
+        self.assertIn(b'name="default_font"', sync_page)
+        self.assertIn(b'name="default_font_size"', sync_page)
+
+        # Save custom Font Family and numeric Font Size via Sync & Settings
+        st, hdrs, _ = call_wsgi(
+            self.app,
+            "POST",
+            "/sync/settings",
+            form={
+                "default_font": "serif",
+                "default_font_size": "24",
+                "default_skin": "reversi",
+                "check_wips_on_sync": "1",
+            },
+        )
+        self.assertEqual(st, 303)
+        self.assertEqual(self.db.get_setting("default_font"), "serif")
+        self.assertEqual(self.db.get_setting("default_font_size"), "24")
+
+        # Verify server-wide font & numeric px apply automatically across pages even without cookies
+        st, _, reader_body = call_wsgi(self.app, "GET", "/works/1001")
+        self.assertEqual(st, 200)
+        self.assertIn(b'data-server-font-px="24"', reader_body)
+        self.assertIn(b"--ao3-base-size: 24px;", reader_body)
+        self.assertIn(b"Georgia", reader_body)
+
+        # Verify responsive unbroken-string CSS rules exist in ao3.css
+        _, _, main_css = call_wsgi(self.app, "GET", "/static/css/ao3.css")
+        self.assertIn(b"overflow-wrap: anywhere;", main_css)
+        self.assertIn(b".fandom-grid", main_css)
+        self.assertIn(b".chapter-jump-popover", main_css)
 
         st, hdrs, api_json = call_wsgi(self.app, "GET", "/api/sync/status")
         self.assertEqual(st, 200)

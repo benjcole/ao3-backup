@@ -130,7 +130,9 @@ def generate_standalone_html(work: dict[str, Any], ao3_base_url: str = "https://
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{title} - {authors_html} [Archive of Our Own Local Backup]</title>
   <style>
-    body {{ font-family: 'OpenDyslexic', Verdana, sans-serif; font-size: 19px; max-width: 46em; margin: 2em auto; padding: 0 1.25em; line-height: 2.05; letter-spacing: 0.02em; word-spacing: 0.08em; color: #222; background: #fff; }}
+    body {{ font-family: 'OpenDyslexic', Verdana, sans-serif; font-size: 19px; max-width: 46em; margin: 2em auto; padding: 0 1em; line-height: 2.05; letter-spacing: 0.02em; word-spacing: 0.08em; overflow-wrap: anywhere; word-break: break-word; color: #222; background: #fff; }}
+    p, li, dd, dt, blockquote {{ overflow-wrap: anywhere; word-break: break-word; }}
+    img {{ max-width: 100%; height: auto; }}
     p {{ margin: 0 0 1.9em; line-height: 2.05; }}
     h1, h2, h3, dl.tags {{ font-family: 'OpenDyslexic', Verdana, sans-serif; }}
     #preface {{ border-bottom: 1px solid #ccc; margin-bottom: 2.2em; padding-bottom: 1.2em; }}
@@ -171,7 +173,7 @@ def generate_standalone_html(work: dict[str, Any], ao3_base_url: str = "https://
 
 
 EPUB_CSS = """
-body { font-family: 'OpenDyslexic', Verdana, sans-serif; font-size: 1.15em; line-height: 2.0; letter-spacing: 0.02em; word-spacing: 0.08em; margin: 1em; color: #111; }
+body { font-family: 'OpenDyslexic', Verdana, sans-serif; font-size: 1.15em; line-height: 2.0; letter-spacing: 0.02em; word-spacing: 0.08em; overflow-wrap: anywhere; word-break: break-word; margin: 1em; color: #111; }
 p { margin: 0 0 1.85em; line-height: 2.0; }
 h1, h2, h3 { font-family: 'OpenDyslexic', Verdana, sans-serif; color: #700; line-height: 1.45; }
 dl.meta dt { font-weight: bold; margin-top: 0.6em; }

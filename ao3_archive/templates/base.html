@@ -1,11 +1,13 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-server-font-px="{{ active_font_size }}" style="--ao3-base-size: {{ active_font_size }}px; --ao3-font-family: {{ active_font_stack }};">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{% block title %}Archive of Our Own{% endblock %} [Local AO3 Backup]</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
+  {% if active_font == 'opendyslexic' %}
   <link rel="preload" href="/static/fonts/OpenDyslexic-Regular.woff2" as="font" type="font/woff2" crossorigin />
+  {% endif %}
   <link rel="stylesheet" href="/static/css/ao3.css" />
   {% if active_skin and active_skin != 'default' %}
   <link rel="stylesheet" href="/static/css/skin-{{ active_skin }}.css" />
@@ -13,9 +15,16 @@
   <script>
     (function () {
       try {
+        var root = document.documentElement;
+        var serverPx = parseInt(root.getAttribute('data-server-font-px') || '19', 10);
+        var lastServerPx = parseInt(localStorage.getItem('ao3_server_px') || '', 10);
+        if (lastServerPx !== serverPx) {
+          localStorage.setItem('ao3_server_px', String(serverPx));
+          localStorage.removeItem('ao3_base_px');
+        }
         var saved = parseInt(localStorage.getItem('ao3_base_px') || '', 10);
-        if (saved >= 14 && saved <= 32) {
-          document.documentElement.style.setProperty('--ao3-base-size', saved + 'px');
+        if (saved >= 12 && saved <= 36) {
+          root.style.setProperty('--ao3-base-size', saved + 'px');
         }
       } catch (e) {}
     })();
@@ -122,13 +131,14 @@
     window.__ao3FontStep = function (delta) {
       try {
         var root = document.documentElement;
+        var serverPx = parseInt(root.getAttribute('data-server-font-px') || '19', 10);
         if (delta === 0) {
           localStorage.removeItem('ao3_base_px');
-          root.style.removeProperty('--ao3-base-size');
+          root.style.setProperty('--ao3-base-size', serverPx + 'px');
           return;
         }
-        var current = parseInt(getComputedStyle(root).fontSize, 10) || 19;
-        var next = Math.min(32, Math.max(14, current + delta));
+        var current = parseInt(getComputedStyle(root).fontSize, 10) || serverPx;
+        var next = Math.min(36, Math.max(12, current + delta));
         root.style.setProperty('--ao3-base-size', next + 'px');
         localStorage.setItem('ao3_base_px', String(next));
       } catch (e) {}

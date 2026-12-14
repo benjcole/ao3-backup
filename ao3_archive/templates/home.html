@@ -120,12 +120,11 @@
 
     <div class="panel-box">
       <h3 class="heading">Quick Add Work by AO3 URL / ID</h3>
-      <form action="/sync/fetch-work" method="post" style="display: flex; gap: 0.4em;">
+      <form class="inline-fetch-form" action="/sync/fetch-work" method="post">
         <input
           type="text"
           name="work_url_or_id"
           placeholder="https://archiveofourown.org/works/..."
-          style="flex: 1; padding: 0.35em 0.55em; border: 1px solid var(--ao3-border); background: var(--ao3-bg); color: var(--ao3-text);"
           required
         />
         <button class="btn" type="submit">Fetch</button>

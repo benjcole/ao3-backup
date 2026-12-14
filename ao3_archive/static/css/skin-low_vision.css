@@ -1,7 +1,6 @@
-/* AO3 "Low Vision Default" Extra-Large Readability Site Skin */
+/* AO3 "Low Vision Default" High-Contrast & Extra-Spacious Site Skin */
 :root {
-  --ao3-base-size: 22px;
-  --ao3-reader-size: 1.25rem;
+  --ao3-reader-size: 1.26rem;
   --ao3-reader-line-height: 2.25;
   --ao3-para-spacing: 2.25em;
 }
