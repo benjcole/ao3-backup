@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}{{ heading }} - History - Archive of Our Own{% endblock %}
+{% block content %}
+<div class="page-heading-bar">
+  <div>
+    <h2 class="heading">{{ heading }} ({{ result.total | num }})</h2>
+    <p class="page-subheading">
+      {% if show == 'to-read' %}
+        {% if source == 'ao3' %}
+        Works currently present on your live AO3 Marked for Later list
+        {% else %}
+        Your local to-read queue (marking a fic as read keeps it permanently in <a href="/works">Browse Works</a>)
+        {% endif %}
+      {% else %}
+      Works you have opened in this local reader, ordered by most recently read
+      {% endif %}
+    </p>
+  </div>
+
+  <ul class="actions">
+    <li><a class="{% if show == 'to-read' and source != 'ao3' %}btn-primary{% endif %}" href="/readings?show=to-read">Local Marked for Later</a></li>
+    <li><a class="{% if show == 'to-read' and source == 'ao3' %}btn-primary{% endif %}" href="/readings?show=to-read&amp;source=ao3">On Live AO3 List</a></li>
+    <li><a class="{% if show != 'to-read' %}btn-primary{% endif %}" href="/readings?show=history">Reading History</a></li>
+  </ul>
+</div>
+
+{% set filter_action = '/readings' %}
+{% include "_pagination.html" %}
+
+<div class="browse-layout">
+  <div>
+    {% if result.works %}
+    <ol class="work index group">
+      {% for work in result.works %}
+        {% include "_blurb.html" %}
+      {% endfor %}
+    </ol>
+    {% include "_pagination.html" %}
+    {% else %}
+    <div class="panel-box">
+      <p>No works in this reading view yet.</p>
+      <ul class="actions" style="margin-top: 0.8em;">
+        <li><a href="/works">Browse All Archived Works</a></li>
+        <li><a href="/sync">Sync AO3 Marked for Later</a></li>
+      </ul>
+    </div>
+    {% endif %}
+  </div>
+
+  {% include "_filters.html" %}
+</div>
+{% endblock %}

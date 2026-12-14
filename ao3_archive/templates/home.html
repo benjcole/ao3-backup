@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% block title %}Home - Archive of Our Own{% endblock %}
+{% block content %}
+
+<div class="stats-strip">
+  <div class="stat-card">
+    <span class="stat-num">{{ archive_stats.works_count | num }}</span>
+    <span class="stat-label">Archived Works</span>
+  </div>
+  <div class="stat-card">
+    <span class="stat-num">{{ archive_stats.words_total | num }}</span>
+    <span class="stat-label">Total Words</span>
+  </div>
+  <div class="stat-card">
+    <span class="stat-num">{{ archive_stats.fandoms_count | num }}</span>
+    <span class="stat-label">Fandoms</span>
+  </div>
+  <div class="stat-card">
+    <span class="stat-num">{{ archive_stats.to_read_local | num }}</span>
+    <span class="stat-label">Marked for Later</span>
+  </div>
+  <div class="stat-card">
+    <span class="stat-num">{{ archive_stats.wips_count | num }}</span>
+    <span class="stat-label">WIPs Tracked</span>
+  </div>
+  <div class="stat-card">
+    <span class="stat-num">{{ archive_stats.bookmarks_count | num }}</span>
+    <span class="stat-label">Bookmarks</span>
+  </div>
+</div>
+
+<div class="home-grid">
+  <div>
+    {% if continue_reading %}
+    <div style="margin-bottom: 1.75em;">
+      <div class="page-heading-bar">
+        <h2 class="heading">Continue Reading</h2>
+        <a href="/readings?show=history">Full Reading History →</a>
+      </div>
+      <ol class="work index group">
+        {% for work in continue_reading %}
+          {% include "_blurb.html" %}
+        {% endfor %}
+      </ol>
+    </div>
+    {% endif %}
+
+    <div class="page-heading-bar">
+      <h2 class="heading">Recently Updated Works</h2>
+      <a href="/works">Browse All {{ archive_stats.works_count | num }} Works →</a>
+    </div>
+
+    {% if recent_works %}
+    <ol class="work index group">
+      {% for work in recent_works %}
+        {% include "_blurb.html" %}
+      {% endfor %}
+    </ol>
+    {% else %}
+    <div class="panel-box">
+      <h3 class="heading">Your Local AO3 Archive is Ready!</h3>
+      <p>
+        Configure your AO3 credentials (via <code>.env</code>, <code>config.py</code>, or the
+        <a href="/sync">Sync &amp; Settings</a> page) and click <strong>Sync Marked for Later Now</strong>
+        to automatically download every work in your AO3 <em>Marked for Later</em> list.
+      </p>
+      <ul class="actions" style="margin-top: 0.9em;">
+        <li><a class="btn-primary" href="/sync">Configure &amp; Sync AO3 Now →</a></li>
+      </ul>
+    </div>
+    {% endif %}
+  </div>
+
+  <div>
+    <div class="panel-box">
+      <h3 class="heading">Find Your Favorites</h3>
+      {% if top_fandoms %}
+      <ul class="fandom-columns">
+        {% for f in top_fandoms %}
+        <li>
+          <a class="tag" href="/tags/{{ f.name | ao3_tag_url }}/works">{{ f.name }}</a>
+          <span style="color: var(--ao3-muted);">({{ f.count }})</span>
+        </li>
+        {% endfor %}
+      </ul>
+      <p style="margin: 0.8em 0 0; font-size: 0.88em;">
+        <a href="/media">Browse all {{ archive_stats.fandoms_count | num }} fandoms →</a>
+      </p>
+      {% else %}
+      <p style="font-size: 0.9em; color: var(--ao3-muted);">
+        Fandoms will appear here automatically once works are synced from your AO3 Marked for Later list.
+      </p>
+      {% endif %}
+    </div>
+
+    <div class="panel-box">
+      <h3 class="heading">AO3 Marked for Later Sync</h3>
+      <p style="font-size: 0.88em; margin-top: 0;">
+        Account: <strong>{{ eff_creds.username or 'Not set yet' }}</strong><br />
+        Auto-sync:
+        {% if eff_creds.sync_interval_minutes > 0 %}
+        Every <strong>{{ eff_creds.sync_interval_minutes }} min</strong>
+        {% else %}
+        Manual only
+        {% endif %}
+        {% if archive_stats.last_sync %}
+        <br />Last sync: <strong>{{ archive_stats.last_sync.status }}</strong>
+        ({{ archive_stats.last_sync.started_at[:16].replace('T', ' ') }} UTC)
+        {% endif %}
+      </p>
+      <ul class="actions">
+        <li>
+          <form action="/sync/start" method="post">
+            <button class="btn btn-primary" type="submit">Sync Now</button>
+          </form>
+        </li>
+        <li><a href="/sync">Sync Dashboard &amp; Settings</a></li>
+      </ul>
+    </div>
+
+    <div class="panel-box">
+      <h3 class="heading">Quick Add Work by AO3 URL / ID</h3>
+      <form action="/sync/fetch-work" method="post" style="display: flex; gap: 0.4em;">
+        <input
+          type="text"
+          name="work_url_or_id"
+          placeholder="https://archiveofourown.org/works/..."
+          style="flex: 1; padding: 0.35em 0.55em; border: 1px solid var(--ao3-border); background: var(--ao3-bg); color: var(--ao3-text);"
+          required
+        />
+        <button class="btn" type="submit">Fetch</button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

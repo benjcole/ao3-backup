@@ -1,0 +1,398 @@
+{% extends "base.html" %}
+{% block title %}
+  {{ work.title }}
+  {% if selected_chapter and chapters | length > 1 %} - Chapter {{ selected_chapter.chapter_number }}{% endif %}
+  - {{ work.authors_display }} - Archive of Our Own
+{% endblock %}
+
+{% block extra_head %}
+  {% if work.workskin_css %}
+  <style type="text/css">
+  {{ work.workskin_css | safe_html }}
+  </style>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+{% set file_slug = work.title | slug(work.work_id) %}
+
+<!-- Top AO3 Work Navigation & Actions Bar -->
+<div class="work-nav-bar">
+  <ul class="work navigation actions" role="navigation">
+    {% if chapters | length > 1 %}
+      {% if view_full_work %}
+      <li><a href="/works/{{ work.work_id }}/chapters/1">Chapter by Chapter</a></li>
+      {% else %}
+      <li><a href="/works/{{ work.work_id }}?view_full_work=true">Entire Work</a></li>
+      {% endif %}
+
+      {% if prev_chapter %}
+      <li><a href="/works/{{ work.work_id }}/chapters/{{ prev_chapter.chapter_number }}">← Previous Chapter</a></li>
+      {% endif %}
+      {% if next_chapter %}
+      <li><a href="/works/{{ work.work_id }}/chapters/{{ next_chapter.chapter_number }}">Next Chapter →</a></li>
+      {% endif %}
+
+      <li>
+        <details class="download-menu">
+          <summary>Chapter Index ▾</summary>
+          <div style="position: absolute; right: 0; top: calc(100% + 2px); z-index: 30; background: var(--ao3-card-bg); border: 1px solid var(--ao3-border); padding: 0.6em; min-width: 17em; box-shadow: 0 3px 8px rgba(0,0,0,0.16);">
+            <form action="/works/{{ work.work_id }}" method="get" style="display: flex; gap: 0.35em; margin-bottom: 0.45em;">
+              <select name="chapter" style="flex: 1; padding: 0.25em;" onchange="this.form.submit()">
+                {% for ch in chapters %}
+                <option value="{{ ch.chapter_number }}" {% if selected_chapter and selected_chapter.chapter_number == ch.chapter_number %}selected{% endif %}>
+                  {{ ch.chapter_number }}. {{ ch.title if ch.title else ('Chapter ' ~ ch.chapter_number) }}
+                </option>
+                {% endfor %}
+              </select>
+              <button class="btn" type="submit">Go</button>
+            </form>
+            <a href="/works/{{ work.work_id }}/navigate" style="font-size: 0.85em;">Full-page index ({{ chapters | length }} chapters)</a>
+          </div>
+        </details>
+      </li>
+    {% endif %}
+
+    <li>
+      <form action="/works/{{ work.work_id }}/mark" method="post">
+        <input type="hidden" name="next" value="{{ req.path }}{% if req.query_string %}?{{ req.query_string }}{% endif %}" />
+        {% if work.reading.marked_for_later_local %}
+        <input type="hidden" name="mark_action" value="read" />
+        <button type="submit">Mark as Read</button>
+        {% else %}
+        <input type="hidden" name="mark_action" value="later" />
+        <button type="submit">Mark for Later</button>
+        {% endif %}
+      </form>
+    </li>
+
+    <li>
+      <a href="#bookmark-box">
+        {% if work.bookmark %}Edit Bookmark{% else %}Bookmark{% endif %}
+      </a>
+    </li>
+
+    <li>
+      <form action="/works/{{ work.work_id }}/refresh" method="post">
+        <button type="submit" title="Check live AO3 for updated chapters or metadata">Update from AO3</button>
+      </form>
+    </li>
+
+    <li>
+      <details class="download-menu">
+        <summary>Download ▾</summary>
+        <ul class="download-options">
+          <li><a href="/downloads/{{ work.work_id }}/{{ file_slug }}.epub">EPUB</a></li>
+          <li><a href="/downloads/{{ work.work_id }}/{{ file_slug }}.html">HTML</a></li>
+          <li><a href="{{ ao3_base_url }}/works/{{ work.work_id }}" target="_blank" rel="noopener">Live AO3 ↗</a></li>
+        </ul>
+      </details>
+    </li>
+  </ul>
+</div>
+
+{% if not view_full_work and selected_chapter and selected_chapter.chapter_number == 1 and previous_progress > 1 and previous_progress <= (chapters | length) %}
+<div class="flash">
+  You previously read up to <strong>Chapter {{ previous_progress }}</strong>.
+  <a href="/works/{{ work.work_id }}/chapters/{{ previous_progress }}" style="margin-left: 0.5em; font-weight: bold;">Resume Chapter {{ previous_progress }} →</a>
+</div>
+{% endif %}
+
+<!-- Authentic AO3 Work Metadata Description List -->
+<dl class="work meta group">
+  <dt class="rating tags">Rating:</dt>
+  <dd class="rating tags">
+    <ul class="commas">
+      {% for t in work.tags.rating %}
+      <li><a class="tag" href="/tags/{{ t | ao3_tag_url }}/works">{{ t }}</a></li>
+      {% endfor %}
+    </ul>
+  </dd>
+
+  <dt class="warning tags">Archive Warning:</dt>
+  <dd class="warning tags">
+    <ul class="commas">
+      {% for t in work.tags.warning %}
+      <li><a class="tag" href="/tags/{{ t | ao3_tag_url }}/works">{{ t }}</a></li>
+      {% endfor %}
+    </ul>
+  </dd>
+
+  {% if work.tags.category %}
+  <dt class="category tags">Category:</dt>
+  <dd class="category tags">
+    <ul class="commas">
+      {% for t in work.tags.category %}
+      <li><a class="tag" href="/tags/{{ t | ao3_tag_url }}/works">{{ t }}</a></li>
+      {% endfor %}
+    </ul>
+  </dd>
+  {% endif %}
+
+  {% if work.tags.fandom %}
+  <dt class="fandom tags">Fandom:</dt>
+  <dd class="fandom tags">
+    <ul class="commas">
+      {% for t in work.tags.fandom %}
+      <li><a class="tag" href="/tags/{{ t | ao3_tag_url }}/works">{{ t }}</a></li>
+      {% endfor %}
+    </ul>
+  </dd>
+  {% endif %}
+
+  {% if work.tags.relationship %}
+  <dt class="relationship tags">Relationships:</dt>
+  <dd class="relationship tags">
+    <ul class="commas">
+      {% for t in work.tags.relationship %}
+      <li><a class="tag" href="/tags/{{ t | ao3_tag_url }}/works">{{ t }}</a></li>
+      {% endfor %}
+    </ul>
+  </dd>
+  {% endif %}
+
+  {% if work.tags.character %}
+  <dt class="character tags">Characters:</dt>
+  <dd class="character tags">
+    <ul class="commas">
+      {% for t in work.tags.character %}
+      <li><a class="tag" href="/tags/{{ t | ao3_tag_url }}/works">{{ t }}</a></li>
+      {% endfor %}
+    </ul>
+  </dd>
+  {% endif %}
+
+  {% if work.tags.freeform %}
+  <dt class="freeform tags">Additional Tags:</dt>
+  <dd class="freeform tags">
+    <ul class="commas">
+      {% for t in work.tags.freeform %}
+      <li><a class="tag" href="/tags/{{ t | ao3_tag_url }}/works">{{ t }}</a></li>
+      {% endfor %}
+    </ul>
+  </dd>
+  {% endif %}
+
+  <dt class="language">Language:</dt>
+  <dd class="language">{{ work.language }}</dd>
+
+  {% if work.series %}
+  <dt class="series">Series:</dt>
+  <dd class="series">
+    {% for s in work.series %}
+    <div>
+      {% if s.prev_work_id %}
+        {% if s.prev_work_id_local %}
+        <a href="/works/{{ s.prev_work_id }}">← Previous Work</a> ·
+        {% else %}
+        <a href="{{ ao3_base_url }}/works/{{ s.prev_work_id }}" target="_blank" rel="noopener">← Previous Work (on AO3)</a> ·
+        {% endif %}
+      {% endif %}
+      Part <strong>{{ s.part_number }}</strong> of <a href="/series/{{ s.series_id }}">{{ s.title }}</a>
+      {% if s.next_work_id %}
+        {% if s.next_work_id_local %}
+        · <a href="/works/{{ s.next_work_id }}">Next Work →</a>
+        {% else %}
+        · <a href="{{ ao3_base_url }}/works/{{ s.next_work_id }}" target="_blank" rel="noopener">Next Work (on AO3) →</a>
+        {% endif %}
+      {% endif %}
+    </div>
+    {% endfor %}
+  </dd>
+  {% endif %}
+
+  <dt class="stats">Stats:</dt>
+  <dd class="stats">
+    <dl class="stats">
+      {% if work.published_at %}
+      <dt class="published">Published:</dt>
+      <dd class="published">{{ work.published_at }}</dd>
+      {% endif %}
+      {% if work.updated_at and work.updated_at != work.published_at %}
+      <dt class="status">{% if work.is_complete %}Completed:{% else %}Updated:{% endif %}</dt>
+      <dd class="status">{{ work.updated_at }}</dd>
+      {% endif %}
+      <dt class="words">Words:</dt>
+      <dd class="words">{{ work.words | num }}</dd>
+      <dt class="chapters">Chapters:</dt>
+      <dd class="chapters">{{ work.chapters_display }}</dd>
+      {% if work.ao3_comments %}
+      <dt class="comments">Comments:</dt>
+      <dd class="comments">{{ work.ao3_comments | num }}</dd>
+      {% endif %}
+      <dt class="kudos">Kudos:</dt>
+      <dd class="kudos">{{ (work.ao3_kudos + work.reading.local_kudos) | num }}</dd>
+      {% if work.ao3_bookmarks %}
+      <dt class="bookmarks">Bookmarks:</dt>
+      <dd class="bookmarks">{{ work.ao3_bookmarks | num }}</dd>
+      {% endif %}
+      {% if work.ao3_hits %}
+      <dt class="hits">Hits:</dt>
+      <dd class="hits">{{ work.ao3_hits | num }}</dd>
+      {% endif %}
+    </dl>
+  </dd>
+</dl>
+
+<!-- #workskin Reader Container -->
+<div id="workskin">
+  <div class="preface group">
+    <h2 class="title heading">
+      {{ work.title }}
+      {% if work.is_restricted %}
+      <span class="restricted-lock" title="Restricted work">🔒</span>
+      {% endif %}
+    </h2>
+    <h3 class="byline heading">
+      {% for author in work.authors %}
+        {% if author.pseud_name and author.pseud_name != author.author_name %}
+        <a rel="author" href="/users/{{ author.author_name | urlencode }}/pseuds/{{ author.pseud_name | urlencode }}/works">{{ author.pseud_name }} ({{ author.author_name }})</a>{% if not loop.last %}, {% endif %}
+        {% else %}
+        <a rel="author" href="/users/{{ author.author_name | urlencode }}/works">{{ author.author_name }}</a>{% if not loop.last %}, {% endif %}
+        {% endif %}
+      {% endfor %}
+    </h3>
+
+    {% if (view_full_work or not selected_chapter or selected_chapter.chapter_number == 1) %}
+      {% if work.summary_html %}
+      <div class="summary module">
+        <h3 class="heading">Summary:</h3>
+        <blockquote class="userstuff">{{ work.summary_html | safe_html }}</blockquote>
+      </div>
+      {% endif %}
+
+      {% if work.start_notes_html %}
+      <div class="notes module">
+        <h3 class="heading">Notes:</h3>
+        <blockquote class="userstuff">{{ work.start_notes_html | safe_html }}</blockquote>
+      </div>
+      {% endif %}
+    {% endif %}
+  </div>
+
+  <!-- Chapters Narrative -->
+  <div id="chapters" role="article">
+    {% set chapters_to_render = chapters if view_full_work else ([selected_chapter] if selected_chapter else []) %}
+    {% for ch in chapters_to_render %}
+    <div id="chapter-{{ ch.chapter_number }}" class="chapter">
+      {% if (chapters | length > 1) or ch.title or ch.summary_html or ch.start_notes_html %}
+      <div class="chapter preface group">
+        {% if (chapters | length > 1) or ch.title %}
+        <h3 class="title">
+          <a href="/works/{{ work.work_id }}/chapters/{{ ch.chapter_number }}">Chapter {{ ch.chapter_number }}</a>{% if ch.title %}: {{ ch.title }}{% endif %}
+        </h3>
+        {% endif %}
+
+        {% if ch.summary_html %}
+        <div class="summary module">
+          <h3 class="heading">Summary:</h3>
+          <blockquote class="userstuff">{{ ch.summary_html | safe_html }}</blockquote>
+        </div>
+        {% endif %}
+
+        {% if ch.start_notes_html %}
+        <div class="notes module">
+          <h3 class="heading">Notes:</h3>
+          <blockquote class="userstuff">{{ ch.start_notes_html | safe_html }}</blockquote>
+        </div>
+        {% endif %}
+      </div>
+      {% endif %}
+
+      <div class="userstuff module" role="article">
+        {{ ch.content_html | safe_html }}
+      </div>
+
+      {% if ch.end_notes_html %}
+      <div class="chapter preface group">
+        <div class="end notes module">
+          <h3 class="heading">Chapter End Notes:</h3>
+          <blockquote class="userstuff">{{ ch.end_notes_html | safe_html }}</blockquote>
+        </div>
+      </div>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+
+  {% if work.end_notes_html and (view_full_work or not next_chapter) %}
+  <div class="afterword preface group">
+    <div id="work_endnotes" class="end notes module">
+      <h3 class="heading">Notes:</h3>
+      <blockquote class="userstuff">{{ work.end_notes_html | safe_html }}</blockquote>
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+<!-- Bottom Chapter Navigation, Local Kudos, & Inline Bookmark Box -->
+<div id="feedback">
+  <div class="work-nav-bar" style="justify-content: space-between;">
+    <ul class="actions">
+      <li><a href="#outer">↑ Top</a></li>
+      {% if prev_chapter %}
+      <li><a href="/works/{{ work.work_id }}/chapters/{{ prev_chapter.chapter_number }}">← Previous Chapter</a></li>
+      {% endif %}
+      {% if next_chapter %}
+      <li><a class="btn-primary" href="/works/{{ work.work_id }}/chapters/{{ next_chapter.chapter_number }}">Next Chapter →</a></li>
+      {% endif %}
+    </ul>
+
+    <ul class="actions" id="kudos">
+      <li>
+        <form action="/works/{{ work.work_id }}/kudos" method="post">
+          <button type="submit">Kudos ♥</button>
+        </form>
+      </li>
+      <li>
+        <form action="/works/{{ work.work_id }}/mark" method="post">
+          <input type="hidden" name="next" value="/works/{{ work.work_id }}" />
+          {% if work.reading.marked_for_later_local %}
+          <input type="hidden" name="mark_action" value="read" />
+          <button type="submit">Mark as Read</button>
+          {% else %}
+          <input type="hidden" name="mark_action" value="later" />
+          <button type="submit">Mark for Later</button>
+          {% endif %}
+        </form>
+      </li>
+      <li><a href="/downloads/{{ work.work_id }}/{{ file_slug }}.epub">Download EPUB</a></li>
+    </ul>
+  </div>
+
+  <div class="kudos-message">
+    ♥ <strong>{{ (work.ao3_kudos + work.reading.local_kudos) | num }}</strong> kudos recorded
+    {% if work.reading.local_kudos %}(including yours locally!){% endif %}
+    · Archived sync timestamp: {{ work.last_synced_at[:16].replace('T', ' ') }} UTC
+  </div>
+
+  <details id="bookmark-box" class="panel-box" style="margin-top: 1.2em;" {% if work.bookmark %}open{% endif %}>
+    <summary style="cursor: pointer; font-weight: bold;">
+      {% if work.bookmark %}★ Saved in Local Bookmarks (click to edit){% else %}☆ Save a Local Bookmark for "{{ work.title }}"{% endif %}
+    </summary>
+    <form class="ao3-form" action="/works/{{ work.work_id }}/bookmark" method="post" style="margin-top: 0.9em;">
+      <div class="form-row">
+        <label for="bm_notes"><strong>Bookmark Notes</strong></label>
+        <textarea id="bm_notes" name="notes" rows="3" placeholder="Your personal notes, favorite quotes, or reading thoughts...">{{ work.bookmark.notes if work.bookmark else '' }}</textarea>
+      </div>
+      <div class="form-row">
+        <label for="bm_tags"><strong>Your Tags</strong></label>
+        <input type="text" id="bm_tags" name="bookmarker_tags" value="{{ work.bookmark.bookmarker_tags if work.bookmark else '' }}" placeholder="Favorites, Comfort Read, Re-read (comma-separated)" />
+      </div>
+      <div class="form-row">
+        <span><strong>Options</strong></span>
+        <label style="cursor: pointer;">
+          <input type="checkbox" name="is_rec" value="1" {% if work.bookmark and work.bookmark.is_rec %}checked{% endif %} />
+          Rec (Recommend / Favorite ♥)
+        </label>
+      </div>
+      <ul class="actions">
+        <li><button class="btn btn-primary" type="submit">{% if work.bookmark %}Update Bookmark{% else %}Create Bookmark{% endif %}</button></li>
+        {% if work.bookmark %}
+        <li><button class="btn" type="submit" name="delete" value="1">Delete Bookmark</button></li>
+        {% endif %}
+      </ul>
+    </form>
+  </details>
+</div>
+{% endblock %}

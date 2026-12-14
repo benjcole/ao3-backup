@@ -1,0 +1,259 @@
+{% extends "base.html" %}
+{% block title %}Sync &amp; Settings - Archive of Our Own{% endblock %}
+{% block content %}
+<div class="page-heading-bar">
+  <div>
+    <h2 class="heading">AO3 Marked for Later Sync &amp; Settings</h2>
+    <p class="page-subheading">
+      Automatically downloads works from your AO3 <em>Marked for Later</em> list, checks WIPs for new chapters, and keeps every downloaded work permanently.
+    </p>
+  </div>
+</div>
+
+<div class="home-grid">
+  <!-- LEFT COLUMN: Live Sync Controls, Progress & Recent History -->
+  <div>
+    <div class="panel-box">
+      <h3 class="heading">Manual Sync &amp; Live Status</h3>
+
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.6em; margin-bottom: 0.75em;">
+        <div>
+          <strong>Status:</strong>
+          <span id="sync-phase-label">{{ sync_status.phase }}</span>
+          {% if sync_status.next_scheduled_at %}
+          <div style="font-size: 0.82em; color: var(--ao3-muted);">
+            Next scheduled sync: <span id="sync-next-label">{{ sync_status.next_scheduled_at }}</span>
+          </div>
+          {% endif %}
+        </div>
+
+        <form action="/sync/start" method="post" style="display: flex; align-items: center; flex-wrap: wrap; gap: 0.65em;">
+          <label style="font-size: 0.88em; cursor: pointer;" title="Re-download all works currently on Marked for Later even if unchanged">
+            <input type="checkbox" name="force_refresh_all" value="1" /> Force refresh
+          </label>
+          <button id="sync-start-btn" class="btn btn-primary" type="submit" name="sync_mode" value="one" {% if sync_status.is_running %}disabled{% endif %} title="Safest: pull 1 pending work now to avoid AO3 429 rate limits">
+            {% if sync_status.is_running %}Sync Running...{% else %}Sync Next 1 Work{% endif %}
+          </button>
+          <button class="btn" type="submit" name="sync_mode" value="all" {% if sync_status.is_running %}disabled{% endif %} title="Download all pending works in one paced session">
+            Sync All Pending
+          </button>
+        </form>
+      </div>
+
+      <div class="progress-track">
+        {% set pct = ((sync_status.progress_current * 100) // sync_status.progress_total) if sync_status.progress_total > 0 else (100 if sync_status.is_running else 0) %}
+        <div id="sync-progress-fill" class="progress-fill" style="width: {{ pct }}%;"></div>
+      </div>
+      <div id="sync-item-label" style="font-size: 0.82em; color: var(--ao3-muted);">
+        {% if sync_status.progress_total > 0 %}
+        Progress: {{ sync_status.progress_current }} / {{ sync_status.progress_total }} — {{ sync_status.current_item }}
+        {% endif %}
+      </div>
+
+      <pre id="sync-log-box" class="sync-log">{% if sync_status.logs %}{{ sync_status.logs | join('\n') }}{% else %}Ready. Click "Sync Marked for Later Now" to scan https://archiveofourown.org/users/{{ eff_creds.username or '<username>' }}/readings?show=to-read{% endif %}</pre>
+    </div>
+
+    <div class="panel-box">
+      <h3 class="heading">Download Single Work by AO3 URL or Work ID</h3>
+      <p style="font-size: 0.86em; margin-top: 0;">
+        Want to grab an individual fic immediately without adding it to Marked for Later first? Paste its AO3 URL or numeric Work ID below:
+      </p>
+      <form action="/sync/fetch-work" method="post" style="display: flex; gap: 0.5em;">
+        <input
+          type="text"
+          name="work_url_or_id"
+          placeholder="https://archiveofourown.org/works/12345678 or 12345678"
+          style="flex: 1; padding: 0.42em 0.6em; border: 1px solid var(--ao3-border); background: var(--ao3-bg); color: var(--ao3-text);"
+          required
+        />
+        <button class="btn btn-primary" type="submit">Download Work</button>
+      </form>
+    </div>
+
+    <div class="panel-box">
+      <h3 class="heading">Recent Sync History</h3>
+      {% if recent_runs %}
+      <div style="overflow-x: auto;">
+        <table class="ao3-table">
+          <thead>
+            <tr>
+              <th>Started (UTC)</th>
+              <th>Trigger</th>
+              <th>Status</th>
+              <th>On AO3</th>
+              <th>New</th>
+              <th>Updated</th>
+              <th>WIPs</th>
+              <th>Errors</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for run in recent_runs %}
+            <tr>
+              <td>{{ run.started_at[:19].replace('T', ' ') }}</td>
+              <td>{{ run.trigger_source }}</td>
+              <td><strong>{{ run.status }}</strong></td>
+              <td>{{ run.found_on_to_read }}</td>
+              <td>{{ run.downloaded_new }}</td>
+              <td>{{ run.updated_existing }}</td>
+              <td>{{ run.wips_checked }}</td>
+              <td>{{ run.errors_count }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p style="font-size: 0.88em; color: var(--ao3-muted);">No sync runs recorded yet.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- RIGHT COLUMN: Credentials & Automatic Sync Schedule -->
+  <div>
+    <form class="ao3-form" action="/sync/settings" method="post">
+      <fieldset>
+        <legend>AO3 Account Credentials</legend>
+        <p style="font-size: 0.84em; color: var(--ao3-muted); margin-top: 0;">
+          Current source: <strong>{{ eff_creds.credentials_source }}</strong>.
+          You can hardcode credentials in <code>.env</code> / <code>config.py</code> on your Alpine LXC container, or save them right here. Session cookies are cached in <code>data/ao3_cookies.json</code> so your mini PC stays logged in cleanly.
+        </p>
+
+        <div class="form-row">
+          <label for="cfg_user"><strong>AO3 Username</strong></label>
+          <input type="text" id="cfg_user" name="ao3_username" value="{{ eff_creds.username }}" placeholder="Your exact AO3 username" />
+        </div>
+
+        <div class="form-row">
+          <label for="cfg_pass"><strong>AO3 Password</strong></label>
+          <input
+            type="password"
+            id="cfg_pass"
+            name="ao3_password"
+            value=""
+            placeholder="{% if eff_creds.has_password %}•••••••• (saved — leave blank to keep){% else %}Enter AO3 password{% endif %}"
+            autocomplete="new-password"
+          />
+        </div>
+
+        <div class="form-row">
+          <label for="cfg_cookie"><strong>Session Cookie (Optional)</strong></label>
+          <div>
+            <input
+              type="password"
+              id="cfg_cookie"
+              name="ao3_session_cookie"
+              value=""
+              placeholder="{% if eff_creds.has_session_cookie %}Saved — paste new _otwarchive_session to replace{% else %}Optional _otwarchive_session fallback{% endif %}"
+            />
+            {% if eff_creds.has_session_cookie %}
+            <label style="display: block; font-size: 0.8em; margin-top: 0.3em;">
+              <input type="checkbox" name="clear_session_cookie" value="1" /> Clear saved session cookie override
+            </label>
+            {% endif %}
+          </div>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Background Sync &amp; Reader Preferences</legend>
+
+        <div class="form-row">
+          <label for="cfg_interval"><strong>Auto-Sync Interval (min)</strong></label>
+          <input type="number" id="cfg_interval" name="sync_interval_minutes" min="0" value="{{ eff_creds.sync_interval_minutes }}" />
+        </div>
+
+        <div class="form-row">
+          <label for="cfg_max_dl"><strong>Max Works per Sync</strong></label>
+          <div>
+            <input type="number" id="cfg_max_dl" name="max_downloads_per_sync" min="0" value="{{ eff_creds.max_downloads_per_sync }}" />
+            <small style="color: var(--ao3-muted);">1 = pull one work per cycle (recommended to avoid AO3 429 limits); 0 = unlimited</small>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <label for="cfg_delay"><strong>Request Delay (sec)</strong></label>
+          <input type="number" id="cfg_delay" name="request_delay_seconds" min="1" step="0.5" value="{{ eff_creds.request_delay_seconds }}" />
+        </div>
+
+        <div class="form-row">
+          <label for="cfg_wip_cd"><strong>WIP Recheck Cooldown (hr)</strong></label>
+          <input type="number" id="cfg_wip_cd" name="wip_check_cooldown_hours" min="1" value="{{ eff_creds.wip_check_cooldown_hours }}" />
+        </div>
+
+        <div class="form-row">
+          <span><strong>WIP Chapter Updates</strong></span>
+          <label style="cursor: pointer;">
+            <input type="checkbox" name="check_wips_on_sync" value="1" {% if eff_creds.check_wips_on_sync %}checked{% endif %} />
+            Check incomplete works (WIPs) in archive for new chapters during sync
+          </label>
+        </div>
+
+        <div class="form-row">
+          <label for="cfg_skin"><strong>Default Site Skin</strong></label>
+          <select id="cfg_skin" name="default_skin">
+            {% for skin_id, skin_label in available_skins.items() %}
+            <option value="{{ skin_id }}" {% if active_skin == skin_id %}selected{% endif %}>{{ skin_label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </fieldset>
+
+      <ul class="actions">
+        <li><button class="btn btn-primary" type="submit">Save Settings</button></li>
+      </ul>
+    </form>
+  </div>
+</div>
+
+<script>
+(function () {
+  let wasRunning = {{ 'true' if sync_status.is_running else 'false' }};
+  const phaseEl = document.getElementById('sync-phase-label');
+  const nextEl = document.getElementById('sync-next-label');
+  const fillEl = document.getElementById('sync-progress-fill');
+  const itemEl = document.getElementById('sync-item-label');
+  const logEl = document.getElementById('sync-log-box');
+  const btnEl = document.getElementById('sync-start-btn');
+
+  async function pollSyncStatus() {
+    try {
+      const resp = await fetch('/api/sync/status', { headers: { 'Accept': 'application/json' } });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      const s = data.sync;
+      if (phaseEl) phaseEl.textContent = s.phase || 'Idle';
+      if (nextEl && s.next_scheduled_at) nextEl.textContent = s.next_scheduled_at;
+      if (fillEl) {
+        const pct = s.progress_total > 0
+          ? Math.floor((s.progress_current * 100) / s.progress_total)
+          : (s.is_running ? 100 : 0);
+        fillEl.style.width = pct + '%';
+      }
+      if (itemEl) {
+        itemEl.textContent = s.progress_total > 0
+          ? ('Progress: ' + s.progress_current + ' / ' + s.progress_total + ' — ' + (s.current_item || ''))
+          : '';
+      }
+      if (logEl && s.logs && s.logs.length > 0) {
+        logEl.textContent = s.logs.join('\n');
+        logEl.scrollTop = logEl.scrollHeight;
+      }
+      if (btnEl) {
+        btnEl.disabled = !!s.is_running;
+        btnEl.textContent = s.is_running ? 'Sync Running...' : 'Sync Next 1 Work';
+      }
+      if (wasRunning && !s.is_running) {
+        window.location.reload();
+        return;
+      }
+      wasRunning = !!s.is_running;
+    } catch (e) {
+      // Ignore transient network hiccups
+    }
+  }
+
+  setInterval(pollSyncStatus, 2000);
+})();
+</script>
+{% endblock %}

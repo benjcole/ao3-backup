@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{% block title %}Archive of Our Own{% endblock %} [Local AO3 Backup]</title>
+  <link rel="preload" href="/static/fonts/OpenDyslexic-Regular.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/static/css/ao3.css" />
+  {% if active_skin and active_skin != 'default' %}
+  <link rel="stylesheet" href="/static/css/skin-{{ active_skin }}.css" />
+  {% endif %}
+  <script>
+    (function () {
+      try {
+        var saved = parseInt(localStorage.getItem('ao3_base_px') || '', 10);
+        if (saved >= 14 && saved <= 32) {
+          document.documentElement.style.setProperty('--ao3-base-size', saved + 'px');
+        }
+      } catch (e) {}
+    })();
+  </script>
+  {% block extra_head %}{% endblock %}
+</head>
+<body>
+  <div id="outer" class="wrapper">
+    <header id="header" class="region">
+      <div class="header-top">
+        <h1 class="heading">
+          <a href="/">
+            <span class="logo-mark">AO3</span>
+            <span>Archive of Our Own</span>
+            <sup>local archive</sup>
+          </a>
+        </h1>
+
+        <div id="greeting">
+          {% if ao3_username %}
+          <span>Hi, <strong>{{ ao3_username }}</strong>!</span>
+          {% endif %}
+          <a href="/readings?show=to-read">Marked for Later ({{ archive_stats.to_read_local | num }})</a>
+          <a href="/readings?show=history">My History</a>
+          <a href="/bookmarks">Bookmarks ({{ archive_stats.bookmarks_count | num }})</a>
+          <div class="font-sizer" title="Adjust font size across the site">
+            <button type="button" onclick="window.__ao3FontStep(-2)" aria-label="Decrease font size">A−</button>
+            <button type="button" onclick="window.__ao3FontStep(0)" aria-label="Reset font size">A</button>
+            <button type="button" onclick="window.__ao3FontStep(2)" aria-label="Increase font size">A+</button>
+          </div>
+          <a href="/sync" class="sync-pill" title="Sync status &amp; AO3 credentials">
+            <span class="sync-dot {% if sync_status.is_running %}running{% endif %}"></span>
+            <span>{% if sync_status.is_running %}Syncing...{% else %}Sync AO3{% endif %}</span>
+          </a>
+        </div>
+      </div>
+
+      <nav class="primary" aria-label="Main Navigation">
+        <ul class="navigation">
+          <li><a href="/media" class="{% if req.path.startswith('/media') or req.path.startswith('/fandoms') %}active{% endif %}">Fandoms</a></li>
+          <li><a href="/works" class="{% if req.path == '/works' or req.path.startswith('/tags/') %}active{% endif %}">Browse Works</a></li>
+          <li><a href="/readings?show=to-read" class="{% if req.path.startswith('/readings') %}active{% endif %}">Marked for Later</a></li>
+          <li><a href="/bookmarks" class="{% if req.path.startswith('/bookmarks') %}active{% endif %}">Bookmarks</a></li>
+          <li><a href="/works/search" class="{% if req.path.startswith('/works/search') %}active{% endif %}">Search</a></li>
+          <li><a href="/sync" class="{% if req.path.startswith('/sync') or req.path.startswith('/settings') %}active{% endif %}">Sync &amp; Settings</a></li>
+        </ul>
+
+        <form id="search-bar" action="/works" method="get" role="search">
+          <input class="text" type="text" name="query" value="{{ req.args.get('query', '') }}" placeholder="Search titles, tags, full text..." aria-label="Search archive" />
+          <input class="button" type="submit" value="Search" />
+        </form>
+      </nav>
+    </header>
+
+    <main id="main" class="region">
+      {% if flash_msg %}
+      <div class="flash {% if flash_kind == 'caution' %}caution{% endif %}" role="alert">
+        {{ flash_msg }}
+      </div>
+      {% endif %}
+
+      {% block content %}{% endblock %}
+    </main>
+
+    <footer id="footer" class="region">
+      <div class="footer-columns">
+        <div>
+          <h4 class="heading">Customize (Site Skins)</h4>
+          <ul>
+            {% for skin_id, skin_label in available_skins.items() %}
+            <li>
+              <a href="/skin?skin={{ skin_id }}&amp;next={{ req.path | urlencode }}">
+                {% if active_skin == skin_id %}<strong>✓ {{ skin_label }}</strong>{% else %}{{ skin_label }}{% endif %}
+              </a>
+            </li>
+            {% endfor %}
+          </ul>
+        </div>
+
+        <div>
+          <h4 class="heading">Browse Local Archive</h4>
+          <ul>
+            <li><a href="/works">All Archived Works ({{ archive_stats.works_count | num }})</a></li>
+            <li><a href="/media">Fandoms Directory ({{ archive_stats.fandoms_count | num }})</a></li>
+            <li><a href="/readings?show=to-read">Marked for Later ({{ archive_stats.to_read_local | num }})</a></li>
+            <li><a href="/bookmarks">Saved Bookmarks ({{ archive_stats.bookmarks_count | num }})</a></li>
+            <li><a href="/works/search">Advanced Work Search</a></li>
+          </ul>
+        </div>
+
+        <div>
+          <h4 class="heading">Sync &amp; Backup Info</h4>
+          <ul>
+            <li>Total Words Archived: <strong>{{ archive_stats.words_total | num }}</strong></li>
+            <li>Works in Progress Tracked: <strong>{{ archive_stats.wips_count | num }}</strong></li>
+            <li><a href="/sync">Manage AO3 Sync &amp; Credentials</a></li>
+            <li><a href="{{ ao3_base_url }}" target="_blank" rel="noopener">Open Live Archive of Our Own ↗</a></li>
+          </ul>
+        </div>
+      </div>
+    </footer>
+  </div>
+  <script>
+    window.__ao3FontStep = function (delta) {
+      try {
+        var root = document.documentElement;
+        if (delta === 0) {
+          localStorage.removeItem('ao3_base_px');
+          root.style.removeProperty('--ao3-base-size');
+          return;
+        }
+        var current = parseInt(getComputedStyle(root).fontSize, 10) || 19;
+        var next = Math.min(32, Math.max(14, current + delta));
+        root.style.setProperty('--ao3-base-size', next + 'px');
+        localStorage.setItem('ao3_base_px', String(next));
+      } catch (e) {}
+    };
+  </script>
+</body>
+</html>

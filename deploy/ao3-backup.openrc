@@ -1,0 +1,29 @@
+#!/sbin/openrc-run
+# OpenRC service script for headless Alpine Linux LXC container
+# Installed to /etc/init.d/ao3-backup and enabled via: rc-update add ao3-backup default
+
+name="ao3-backup"
+description="Local AO3 Archive & Marked-for-Later Sync Service"
+
+supervisor="supervise-daemon"
+respawn_delay=5
+respawn_max=10
+respawn_period=300
+
+directory="/opt/ao3-backup"
+command="/usr/bin/python3"
+command_args="-u /opt/ao3-backup/run.py"
+command_user="${AO3_SERVICE_USER:-ao3:ao3}"
+
+output_log="/var/log/ao3-backup.log"
+error_log="/var/log/ao3-backup.log"
+
+depend() {
+    need net
+    after firewall
+}
+
+start_pre() {
+    checkpath --file --owner "${command_user}" --mode 0640 "${output_log}"
+    checkpath --directory --owner "${command_user}" --mode 0750 "${directory}/data"
+}

@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% block title %}Work Search - Archive of Our Own{% endblock %}
+{% block content %}
+<div class="page-heading-bar">
+  <div>
+    <h2 class="heading">Work Search</h2>
+    <p class="page-subheading">Search across titles, authors, tags, summaries, and full chapter text in your local archive</p>
+  </div>
+</div>
+
+<form class="ao3-form" action="/works/search" method="get">
+  <fieldset>
+    <legend>Work Info</legend>
+    <div class="form-row">
+      <label for="s_query"><strong>Any Field (Full-Text)</strong></label>
+      <input type="text" id="s_query" name="query" value="{{ wf.query }}" placeholder="Search dialogue, phrases, quotes, summaries, tags..." />
+    </div>
+    <div class="form-row">
+      <label for="s_title"><strong>Title</strong></label>
+      <input type="text" id="s_title" name="title" value="{{ wf.title }}" placeholder="Work title contains..." />
+    </div>
+    <div class="form-row">
+      <label for="s_author"><strong>Creators</strong></label>
+      <input type="text" id="s_author" name="author" value="{{ wf.author }}" placeholder="Author or pseud..." />
+    </div>
+    <div class="form-row">
+      <span><strong>Completion Status</strong></span>
+      <div>
+        <label style="margin-right: 1em;"><input type="radio" name="complete" value="" {% if not wf.complete %}checked{% endif %} /> All works</label>
+        <label style="margin-right: 1em;"><input type="radio" name="complete" value="T" {% if wf.complete == 'T' %}checked{% endif %} /> Complete works only</label>
+        <label><input type="radio" name="complete" value="F" {% if wf.complete == 'F' %}checked{% endif %} /> Works in progress only</label>
+      </div>
+    </div>
+    <div class="form-row">
+      <span><strong>Crossovers</strong></span>
+      <div>
+        <label style="margin-right: 1em;"><input type="radio" name="crossover" value="" {% if not wf.crossover %}checked{% endif %} /> Include crossovers</label>
+        <label style="margin-right: 1em;"><input type="radio" name="crossover" value="F" {% if wf.crossover == 'F' %}checked{% endif %} /> Exclude crossovers</label>
+        <label><input type="radio" name="crossover" value="T" {% if wf.crossover == 'T' %}checked{% endif %} /> Only crossovers</label>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Work Tags</legend>
+    <div class="form-row">
+      <label for="s_fandom"><strong>Fandoms</strong></label>
+      <input type="text" id="s_fandom" list="fandom-suggestions" name="include_fandom" value="{{ wf.include_tags.get('fandom', [''])[0] }}" placeholder="Select or type a fandom..." />
+      <datalist id="fandom-suggestions">
+        {% for f in top_fandoms %}
+        <option value="{{ f.name }}"></option>
+        {% endfor %}
+      </datalist>
+    </div>
+    <div class="form-row">
+      <label for="s_rating"><strong>Rating</strong></label>
+      <select id="s_rating" name="include_rating">
+        <option value="">Any rating</option>
+        {% for r in ['General Audiences', 'Teen And Up Audiences', 'Mature', 'Explicit', 'Not Rated'] %}
+        <option value="{{ r }}" {% if r in wf.include_tags.get('rating', []) %}selected{% endif %}>{{ r }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-row">
+      <label for="s_other_inc"><strong>Include Tags</strong></label>
+      <input type="text" id="s_other_inc" name="other_tag_names" value="{{ wf.other_tag_names | join(', ') }}" placeholder="Relationships, characters, tropes (comma-separated)..." />
+    </div>
+    <div class="form-row">
+      <label for="s_other_exc"><strong>Exclude Tags</strong></label>
+      <input type="text" id="s_other_exc" name="excluded_tag_names" value="{{ wf.excluded_tag_names | join(', ') }}" placeholder="Tags to exclude (comma-separated)..." />
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Work Stats &amp; Sorting</legend>
+    <div class="form-row">
+      <label><strong>Word Count</strong></label>
+      <div class="range-pair">
+        <input type="number" name="words_from" min="0" value="{{ wf.words_from if wf.words_from is not none else '' }}" placeholder="From (min words)" />
+        <input type="number" name="words_to" min="0" value="{{ wf.words_to if wf.words_to is not none else '' }}" placeholder="To (max words)" />
+      </div>
+    </div>
+    <div class="form-row">
+      <label for="s_sort"><strong>Sort By</strong></label>
+      <select id="s_sort" name="sort_column">
+        {% for val, label in [
+          ('revised_at', 'Date Updated'),
+          ('synced_at', 'Date Added to Backup'),
+          ('created_at', 'Date Published'),
+          ('word_count', 'Word Count'),
+          ('kudos_count', 'Kudos'),
+          ('bookmarks_count', 'Bookmarks'),
+          ('hits', 'Hits'),
+          ('title_to_sort_on', 'Title'),
+          ('authors_to_sort_on', 'Creator'),
+        ] %}
+        <option value="{{ val }}" {% if wf.sort_column == val %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+  </fieldset>
+
+  <ul class="actions">
+    <li><input class="button btn-primary" type="submit" value="Search" /></li>
+    <li><a href="/works/search">Reset Form</a></li>
+  </ul>
+</form>
+
+{% if has_params and result %}
+<div style="margin-top: 2em;">
+  <div class="page-heading-bar">
+    <h2 class="heading">{{ result.total | num }} Search Result(s)</h2>
+  </div>
+  {% include "_pagination.html" %}
+  {% if result.works %}
+  <ol class="work index group">
+    {% for work in result.works %}
+      {% include "_blurb.html" %}
+    {% endfor %}
+  </ol>
+  {% include "_pagination.html" %}
+  {% else %}
+  <div class="panel-box">
+    <p>No archived works matched your search criteria.</p>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,157 @@
+{% set r_icon = rating_icon(work.rating) %}
+{% set w_icon = warning_icon(work.tags.warning) %}
+{% set c_icon = category_icon(work.tags.category) %}
+{% set comp_icon = complete_icon(work.is_complete) %}
+<li id="work_{{ work.work_id }}" class="work blurb group" role="article">
+  <div class="header module">
+    <h4 class="heading">
+      <a href="/works/{{ work.work_id }}">{{ work.title }}</a>
+      {% if work.is_restricted %}
+      <span class="restricted-lock" title="Restricted (requires AO3 login on live site)">🔒</span>
+      {% endif %}
+      by
+      {% for author in work.authors %}
+        {% if author.pseud_name and author.pseud_name != author.author_name %}
+        <a rel="author" href="/users/{{ author.author_name | urlencode }}/pseuds/{{ author.pseud_name | urlencode }}/works">{{ author.pseud_name }} ({{ author.author_name }})</a>{% if not loop.last %}, {% endif %}
+        {% else %}
+        <a rel="author" href="/users/{{ author.author_name | urlencode }}/works">{{ author.author_name }}</a>{% if not loop.last %}, {% endif %}
+        {% endif %}
+      {% endfor %}
+    </h4>
+
+    {% if work.tags.fandom %}
+    <h5 class="fandoms heading">
+      {% for fandom in work.tags.fandom %}
+      <a class="tag" href="/tags/{{ fandom | ao3_tag_url }}/works">{{ fandom }}</a>{% if not loop.last %}, {% endif %}
+      {% endfor %}
+    </h5>
+    {% endif %}
+
+    <!-- AO3 4-Square Required Tags Grid -->
+    <ul class="required-tags" aria-label="Work symbols">
+      <li><span class="icon {{ r_icon.cls }}" title="{{ r_icon.title }}">{{ r_icon.symbol }}</span></li>
+      <li><span class="icon {{ w_icon.cls }}" title="{{ w_icon.title }}">{{ w_icon.symbol }}</span></li>
+      <li><span class="icon {{ c_icon.cls }}" title="{{ c_icon.title }}">{{ c_icon.symbol }}</span></li>
+      <li><span class="icon {{ comp_icon.cls }}" title="{{ comp_icon.title }}">{{ comp_icon.symbol }}</span></li>
+    </ul>
+
+    <p class="datetime">{{ (work.updated_at or work.published_at) | ao3_date }}</p>
+  </div>
+
+  <!-- Comma-separated Warnings, Relationships, Characters, Additional Tags -->
+  <ul class="tags commas">
+    {% for tag in work.tags.warning %}
+    <li class="warnings"><a class="tag" href="/tags/{{ tag | ao3_tag_url }}/works">{{ tag }}</a></li>
+    {% endfor %}
+    {% for tag in work.tags.relationship %}
+    <li class="relationships"><a class="tag" href="/tags/{{ tag | ao3_tag_url }}/works">{{ tag }}</a></li>
+    {% endfor %}
+    {% for tag in work.tags.character %}
+    <li class="characters"><a class="tag" href="/tags/{{ tag | ao3_tag_url }}/works">{{ tag }}</a></li>
+    {% endfor %}
+    {% for tag in work.tags.freeform %}
+    <li class="freeforms"><a class="tag" href="/tags/{{ tag | ao3_tag_url }}/works">{{ tag }}</a></li>
+    {% endfor %}
+  </ul>
+
+  {% if work.summary_html %}
+  <blockquote class="userstuff summary">
+    {{ work.summary_html | safe_html }}
+  </blockquote>
+  {% endif %}
+
+  {% if work.series %}
+  <ul class="series">
+    {% for s in work.series %}
+    <li>Part <strong>{{ s.part_number }}</strong> of <a href="/series/{{ s.series_id }}">{{ s.title }}</a></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
+  <dl class="stats">
+    <dt class="language">Language:</dt>
+    <dd class="language">{{ work.language }}</dd>
+    <dt class="words">Words:</dt>
+    <dd class="words">{{ work.words | num }}</dd>
+    <dt class="chapters">Chapters:</dt>
+    <dd class="chapters">
+      {% if work.chapters_count > 1 %}
+      <a href="/works/{{ work.work_id }}/navigate">{{ work.chapters_display }}</a>
+      {% else %}
+      {{ work.chapters_display }}
+      {% endif %}
+    </dd>
+    {% if work.ao3_comments %}
+    <dt class="comments">Comments:</dt>
+    <dd class="comments">{{ work.ao3_comments | num }}</dd>
+    {% endif %}
+    {% if work.ao3_kudos or work.reading.local_kudos %}
+    <dt class="kudos">Kudos:</dt>
+    <dd class="kudos">{{ (work.ao3_kudos + work.reading.local_kudos) | num }}</dd>
+    {% endif %}
+    {% if work.ao3_bookmarks %}
+    <dt class="bookmarks">Bookmarks:</dt>
+    <dd class="bookmarks">{{ work.ao3_bookmarks | num }}</dd>
+    {% endif %}
+    {% if work.ao3_hits %}
+    <dt class="hits">Hits:</dt>
+    <dd class="hits">{{ work.ao3_hits | num }}</dd>
+    {% endif %}
+  </dl>
+
+  {% if show_bookmark_details and work.bookmark %}
+  <div class="bookmark-blurb-notes">
+    <div>
+      {% if work.bookmark.is_rec %}<span class="badge rec-heart" title="Recommended Bookmark">♥ Rec</span>{% endif %}
+      <strong>Bookmarked {{ work.bookmark.updated_at[:10] | ao3_date }}</strong>
+      {% if work.bookmark.tags_list %}
+      — Tags:
+      {% for btag in work.bookmark.tags_list %}
+      <span class="badge">{{ btag }}</span>
+      {% endfor %}
+      {% endif %}
+    </div>
+    {% if work.bookmark.notes %}
+    <p style="margin: 0.45em 0 0;">{{ work.bookmark.notes }}</p>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <div class="blurb-local-bar">
+    <div>
+      {% if work.on_ao3_to_read %}
+      <span class="badge ao3-live" title="Present on your live AO3 Marked for Later list during last sync">On AO3 Marked for Later</span>
+      {% else %}
+      <span class="badge" title="Kept permanently in your local archive">Archived Locally</span>
+      {% endif %}
+
+      {% if work.reading.visit_count > 0 %}
+      <span>
+        · Read {{ work.reading.visit_count }}x (last: Ch. {{ work.reading.last_chapter_number }}
+        {% if work.reading.last_read_at %}on {{ work.reading.last_read_at[:10] | ao3_date }}{% endif %})
+      </span>
+      {% elif work.ao3_last_visited_text %}
+      <span>· {{ work.ao3_last_visited_text }}</span>
+      {% endif %}
+    </div>
+
+    <ul class="actions">
+      {% if work.reading.visit_count > 0 and work.chapters_count > 1 and work.reading.last_chapter_number > 1 %}
+      <li><a href="/works/{{ work.work_id }}/chapters/{{ work.reading.last_chapter_number }}">Resume Ch. {{ work.reading.last_chapter_number }}</a></li>
+      {% endif %}
+      <li>
+        <form action="/works/{{ work.work_id }}/mark" method="post">
+          <input type="hidden" name="next" value="{{ req.path }}{% if req.query_string %}?{{ req.query_string }}{% endif %}" />
+          {% if work.reading.marked_for_later_local %}
+          <input type="hidden" name="mark_action" value="read" />
+          <button type="submit">Mark as Read</button>
+          {% else %}
+          <input type="hidden" name="mark_action" value="later" />
+          <button type="submit">Mark for Later</button>
+          {% endif %}
+        </form>
+      </li>
+      <li><a href="/downloads/{{ work.work_id }}/{{ work.title | slug(work.work_id) }}.epub">EPUB</a></li>
+    </ul>
+  </div>
+</li>

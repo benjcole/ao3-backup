@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Chapter Index - {{ work.title }} - Archive of Our Own{% endblock %}
+{% block content %}
+<div class="page-heading-bar">
+  <div>
+    <h2 class="heading">
+      Chapter Index for <a href="/works/{{ work.work_id }}">{{ work.title }}</a>
+    </h2>
+    <p class="page-subheading">by {{ work.authors_display }} · {{ work.chapters_display }} chapters · {{ work.words | num }} words</p>
+  </div>
+  <ul class="actions">
+    <li><a href="/works/{{ work.work_id }}?view_full_work=true">Entire Work</a></li>
+    <li><a href="/works/{{ work.work_id }}">Back to Work</a></li>
+  </ul>
+</div>
+
+<div class="panel-box" style="max-width: 52em;">
+  <ol class="chapter index group" style="padding-left: 1.6em; line-height: 1.85;">
+    {% for ch in work.chapters %}
+    <li>
+      <a href="/works/{{ work.work_id }}/chapters/{{ ch.chapter_number }}">
+        {{ ch.chapter_number }}. {{ ch.title if ch.title else ('Chapter ' ~ ch.chapter_number) }}
+      </a>
+      <span style="color: var(--ao3-muted); font-size: 0.86em;">
+        ({{ ch.words | num }} words{% if ch.published_at %} · {{ ch.published_at | ao3_date }}{% endif %})
+        {% if work.reading.visit_count > 0 and work.reading.last_chapter_number == ch.chapter_number %}
+        <span class="badge">Last read</span>
+        {% endif %}
+      </span>
+    </li>
+    {% endfor %}
+  </ol>
+</div>
+{% endblock %}

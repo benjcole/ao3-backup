@@ -1,0 +1,176 @@
+{% set facet_groups = [
+  ('rating', 'Ratings'),
+  ('warning', 'Warnings'),
+  ('category', 'Categories'),
+  ('fandom', 'Fandoms'),
+  ('character', 'Characters'),
+  ('relationship', 'Relationships'),
+  ('freeform', 'Additional Tags'),
+] %}
+<aside class="filters-box" aria-label="Filter works">
+  <form class="filters" action="{{ filter_action }}" method="get">
+    {% if req.path == '/readings' %}
+    <input type="hidden" name="show" value="{{ req.args.get('show', 'to-read') }}" />
+    <input type="hidden" name="source" value="{{ req.args.get('source', 'local') }}" />
+    {% endif %}
+
+    <h3 class="heading">Sort and Filter</h3>
+
+    <div class="filter-field">
+      <input class="button btn-primary" type="submit" value="Sort and Filter" style="width: 100%;" />
+    </div>
+
+    <div class="filter-field">
+      <label class="block-label" for="sort_column">Sort by</label>
+      <select id="sort_column" name="sort_column">
+        {% for val, label in [
+          ('revised_at', 'Date Updated'),
+          ('synced_at', 'Date Added to Backup'),
+          ('created_at', 'Date Published'),
+          ('title_to_sort_on', 'Title'),
+          ('authors_to_sort_on', 'Creator'),
+          ('word_count', 'Word Count'),
+          ('hits', 'Hits'),
+          ('kudos_count', 'Kudos'),
+          ('bookmarks_count', 'Bookmarks'),
+          ('comments_count', 'Comments'),
+        ] %}
+        <option value="{{ val }}" {% if wf.sort_column == val %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <!-- INCLUDE SECTION -->
+    <h4 class="heading">Include</h4>
+    {% for t_type, label in facet_groups %}
+      {% set selected_inc = wf.include_tags.get(t_type, []) %}
+      {% set items = result.facets.get(t_type, []) %}
+      {% if items or selected_inc %}
+      <details class="filter-group" {% if selected_inc or t_type == 'rating' %}open{% endif %}>
+        <summary><span>{{ label }}</span></summary>
+        <ul class="tag-options">
+          {% for item in items %}
+          <li>
+            <label>
+              <input type="checkbox" name="include_{{ t_type }}" value="{{ item.name }}" {% if item.name in selected_inc %}checked{% endif %} />
+              <span>{{ item.name }} ({{ item.count }})</span>
+            </label>
+          </li>
+          {% endfor %}
+          {% for sel in selected_inc %}
+            {% if sel not in (items | map(attribute='name') | list) %}
+            <li>
+              <label>
+                <input type="checkbox" name="include_{{ t_type }}" value="{{ sel }}" checked />
+                <span>{{ sel }}</span>
+              </label>
+            </li>
+            {% endif %}
+          {% endfor %}
+        </ul>
+      </details>
+      {% endif %}
+    {% endfor %}
+
+    <div class="filter-field" style="margin-top: 0.45em;">
+      <label class="block-label" for="other_tag_names">Other tags to include</label>
+      <input type="text" id="other_tag_names" name="other_tag_names" value="{{ wf.other_tag_names | join(', ') }}" placeholder="Comma-separated tags" />
+    </div>
+
+    <!-- EXCLUDE SECTION -->
+    <h4 class="heading">Exclude</h4>
+    {% for t_type, label in facet_groups %}
+      {% set selected_exc = wf.exclude_tags.get(t_type, []) %}
+      {% set items = result.facets.get(t_type, []) %}
+      {% if items or selected_exc %}
+      <details class="filter-group" {% if selected_exc %}open{% endif %}>
+        <summary><span>{{ label }}</span></summary>
+        <ul class="tag-options">
+          {% for sel in selected_exc %}
+          <li>
+            <label>
+              <input type="checkbox" name="exclude_{{ t_type }}" value="{{ sel }}" checked />
+              <span>{{ sel }} (excluded)</span>
+            </label>
+          </li>
+          {% endfor %}
+          {% for item in items %}
+            {% if item.name not in selected_exc %}
+            <li>
+              <label>
+                <input type="checkbox" name="exclude_{{ t_type }}" value="{{ item.name }}" />
+                <span>{{ item.name }} ({{ item.count }})</span>
+              </label>
+            </li>
+            {% endif %}
+          {% endfor %}
+        </ul>
+      </details>
+      {% endif %}
+    {% endfor %}
+
+    <div class="filter-field" style="margin-top: 0.45em;">
+      <label class="block-label" for="excluded_tag_names">Other tags to exclude</label>
+      <input type="text" id="excluded_tag_names" name="excluded_tag_names" value="{{ wf.excluded_tag_names | join(', ') }}" placeholder="Comma-separated tags" />
+    </div>
+
+    <!-- MORE OPTIONS -->
+    <h4 class="heading">More Options</h4>
+
+    <details class="filter-group" {% if wf.crossover %}open{% endif %}>
+      <summary><span>Crossovers</span></summary>
+      <div class="radio-stack" style="margin-top: 0.35em;">
+        <label><input type="radio" name="crossover" value="" {% if not wf.crossover %}checked{% endif %} /> Include crossovers</label>
+        <label><input type="radio" name="crossover" value="F" {% if wf.crossover == 'F' %}checked{% endif %} /> Exclude crossovers</label>
+        <label><input type="radio" name="crossover" value="T" {% if wf.crossover == 'T' %}checked{% endif %} /> Show only crossovers</label>
+      </div>
+    </details>
+
+    <details class="filter-group" {% if wf.complete %}open{% endif %}>
+      <summary><span>Completion Status</span></summary>
+      <div class="radio-stack" style="margin-top: 0.35em;">
+        <label><input type="radio" name="complete" value="" {% if not wf.complete %}checked{% endif %} /> All works</label>
+        <label><input type="radio" name="complete" value="T" {% if wf.complete == 'T' %}checked{% endif %} /> Complete works only</label>
+        <label><input type="radio" name="complete" value="F" {% if wf.complete == 'F' %}checked{% endif %} /> Works in progress only</label>
+      </div>
+    </details>
+
+    <details class="filter-group" {% if wf.words_from is not none or wf.words_to is not none %}open{% endif %}>
+      <summary><span>Word Count</span></summary>
+      <div class="range-pair" style="margin-top: 0.35em;">
+        <input type="number" name="words_from" min="0" value="{{ wf.words_from if wf.words_from is not none else '' }}" placeholder="From" aria-label="Minimum words" />
+        <input type="number" name="words_to" min="0" value="{{ wf.words_to if wf.words_to is not none else '' }}" placeholder="To" aria-label="Maximum words" />
+      </div>
+    </details>
+
+    <details class="filter-group" {% if wf.date_from or wf.date_to %}open{% endif %}>
+      <summary><span>Date Updated</span></summary>
+      <div class="range-pair" style="margin-top: 0.35em;">
+        <input type="date" name="date_from" value="{{ wf.date_from }}" aria-label="Date from" />
+        <input type="date" name="date_to" value="{{ wf.date_to }}" aria-label="Date to" />
+      </div>
+    </details>
+
+    <div class="filter-field" style="margin-top: 0.6em;">
+      <label class="block-label" for="filter_query">Search within results</label>
+      <input type="text" id="filter_query" name="query" value="{{ wf.query }}" placeholder="Full-text &amp; tags..." />
+    </div>
+
+    {% if result.languages and result.languages | length > 1 %}
+    <div class="filter-field">
+      <label class="block-label" for="filter_language">Language</label>
+      <select id="filter_language" name="language">
+        <option value="">All languages</option>
+        {% for lang in result.languages %}
+        <option value="{{ lang }}" {% if wf.language == lang %}selected{% endif %}>{{ lang }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% endif %}
+
+    <div class="filter-field" style="display: flex; gap: 0.4em; margin-top: 0.8em;">
+      <input class="button btn-primary" type="submit" value="Sort and Filter" style="flex: 1;" />
+      <a class="btn" href="{{ filter_action }}">Reset</a>
+    </div>
+  </form>
+</aside>

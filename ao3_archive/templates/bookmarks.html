@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Bookmarks - Archive of Our Own{% endblock %}
+{% block content %}
+<div class="page-heading-bar">
+  <div>
+    <h2 class="heading">
+      {% if wf.only_recs %}Recs ({{ result.total | num }}){% else %}Bookmarks ({{ result.total | num }}){% endif %}
+    </h2>
+    <p class="page-subheading">Your local bookmarks, personal reading notes, and recommended favorites</p>
+  </div>
+  <ul class="actions">
+    <li><a class="{% if not wf.only_recs %}btn-primary{% endif %}" href="/bookmarks">All Bookmarks</a></li>
+    <li><a class="{% if wf.only_recs %}btn-primary{% endif %}" href="/bookmarks?recs_only=true">♥ Recs Only</a></li>
+  </ul>
+</div>
+
+{% include "_pagination.html" %}
+
+<div class="browse-layout">
+  <div>
+    {% if result.works %}
+    {% set show_bookmark_details = True %}
+    <ol class="work index group">
+      {% for work in result.works %}
+        {% include "_blurb.html" %}
+      {% endfor %}
+    </ol>
+    {% include "_pagination.html" %}
+    {% else %}
+    <div class="panel-box">
+      <p>You haven't bookmarked any archived works yet. Open any work and click <strong>Bookmark</strong> to save notes, custom tags, or Recs!</p>
+    </div>
+    {% endif %}
+  </div>
+
+  {% include "_filters.html" %}
+</div>
+{% endblock %}

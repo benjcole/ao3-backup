@@ -1,0 +1,40 @@
+/* ==========================================================================
+   AO3 Official "Reversi" Dark Mode Site Skin
+   ========================================================================== */
+
+:root {
+  --ao3-accent: #5998d6;
+  --ao3-accent-dark: #2f5b88;
+  --ao3-bg: #121212;
+  --ao3-surface: #1e1e1e;
+  --ao3-meta-bg: #222222;
+  --ao3-card-bg: #1a1a1a;
+  --ao3-text: #e8e8e8;
+  --ao3-muted: #aaa;
+  --ao3-border: #444;
+  --ao3-border-light: #333;
+  --ao3-link: #9ec6f0;
+  --ao3-link-underline: #557699;
+  --ao3-rel-bg: #2a333d;
+  --ao3-btn-top: #363636;
+  --ao3-btn-bottom: #222222;
+  --ao3-btn-text: #eee;
+  --ao3-btn-border: #555;
+  --ao3-notice-bg: #1b2e40;
+  --ao3-notice-border: #3d6b96;
+  --ao3-notice-text: #cce4fb;
+  --ao3-caution-bg: #3f1c1c;
+  --ao3-caution-border: #8e4242;
+  --ao3-caution-text: #ffd6d6;
+}
+
+#header nav.primary,
+#footer {
+  background: linear-gradient(180deg, #2b4c6f 0%, #1d3550 100%);
+}
+
+#search-bar input.text {
+  background: #161616;
+  color: #eee;
+  border-color: #555;
+}

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}{{ series.title }} - Series - Archive of Our Own{% endblock %}
+{% block content %}
+<div class="page-heading-bar">
+  <div>
+    <h2 class="heading">{{ series.title }}</h2>
+    <p class="page-subheading">Series #{{ series.series_id }} · {{ series.works_count }} archived work(s) · {{ series.total_words | num }} total words</p>
+  </div>
+  <ul class="actions">
+    <li><a href="{{ ao3_base_url }}/series/{{ series.series_id }}" target="_blank" rel="noopener">View Series on Live AO3 ↗</a></li>
+  </ul>
+</div>
+
+<ol class="work index group">
+  {% for work in series.works %}
+    {% include "_blurb.html" %}
+  {% endfor %}
+</ol>
+{% endblock %}

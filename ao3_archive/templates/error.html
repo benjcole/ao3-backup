@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Error {{ error_status }} - Archive of Our Own{% endblock %}
+{% block content %}
+<div class="panel-box" style="max-width: 44em; margin: 2em auto;">
+  <h2 class="heading" style="color: var(--ao3-accent);">Error {{ error_status }}</h2>
+  <p>{{ error_message }}</p>
+  <ul class="actions" style="margin-top: 1.2em;">
+    <li><a href="/works">Browse Archived Works</a></li>
+    <li><a href="/sync">Sync AO3 Marked for Later</a></li>
+    <li><a href="/">Return Home</a></li>
+  </ul>
+</div>
+{% endblock %}

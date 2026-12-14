@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}{{ heading }} - Works - Archive of Our Own{% endblock %}
+{% block content %}
+<div class="page-heading-bar">
+  <div>
+    <h2 class="heading">
+      {% if result.total > 0 %}
+      {{ ((result.page - 1) * result.per_page) + 1 }} - {{ [result.page * result.per_page, result.total] | min }} of {{ result.total | num }} Works in {{ heading }}
+      {% else %}
+      0 Works in {{ heading }}
+      {% endif %}
+    </h2>
+    {% if subheading %}
+    <p class="page-subheading">{{ subheading }}</p>
+    {% endif %}
+  </div>
+  <ul class="actions">
+    <li><a href="/works/search">Advanced Search</a></li>
+  </ul>
+</div>
+
+{% include "_pagination.html" %}
+
+<div class="browse-layout">
+  <div>
+    {% if result.works %}
+    <ol class="work index group">
+      {% for work in result.works %}
+        {% include "_blurb.html" %}
+      {% endfor %}
+    </ol>
+    {% else %}
+    <div class="panel-box">
+      <p>No archived works matched your current filters.</p>
+      <ul class="actions" style="margin-top: 0.8em;">
+        <li><a href="{{ filter_action }}">Clear Filters</a></li>
+        <li><a href="/sync">Sync AO3 Marked for Later</a></li>
+      </ul>
+    </div>
+    {% endif %}
+
+    {% include "_pagination.html" %}
+  </div>
+
+  {% include "_filters.html" %}
+</div>
+{% endblock %}

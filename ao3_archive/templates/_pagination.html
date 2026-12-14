@@ -1,0 +1,29 @@
+{% if result.total_pages > 1 %}
+{% set base_q = req.args.to_query_without('page') %}
+{% set q_prefix = ('?' ~ base_q ~ '&') if base_q else '?' %}
+<ol class="pagination actions" role="navigation" aria-label="Pagination">
+  {% if result.page > 1 %}
+  <li class="previous"><a href="{{ req.path }}{{ q_prefix }}page={{ result.page - 1 }}">← Previous</a></li>
+  {% else %}
+  <li class="previous"><span class="disabled">← Previous</span></li>
+  {% endif %}
+
+  {% for p in range(1, result.total_pages + 1) %}
+    {% if p == 1 or p == result.total_pages or (p >= result.page - 2 and p <= result.page + 2) %}
+      {% if p == result.page %}
+      <li><span class="current">{{ p }}</span></li>
+      {% else %}
+      <li><a href="{{ req.path }}{{ q_prefix }}page={{ p }}">{{ p }}</a></li>
+      {% endif %}
+    {% elif p == result.page - 3 or p == result.page + 3 %}
+      <li><span>…</span></li>
+    {% endif %}
+  {% endfor %}
+
+  {% if result.page < result.total_pages %}
+  <li class="next"><a href="{{ req.path }}{{ q_prefix }}page={{ result.page + 1 }}">Next →</a></li>
+  {% else %}
+  <li class="next"><span class="disabled">Next →</span></li>
+  {% endif %}
+</ol>
+{% endif %}

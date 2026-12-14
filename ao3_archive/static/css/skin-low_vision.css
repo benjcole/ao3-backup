@@ -1,0 +1,14 @@
+/* AO3 "Low Vision Default" Extra-Large Readability Site Skin */
+:root {
+  --ao3-base-size: 22px;
+  --ao3-reader-size: 1.25rem;
+  --ao3-reader-line-height: 2.25;
+  --ao3-para-spacing: 2.25em;
+}
+
+li.work.blurb.group,
+dl.work.meta.group,
+aside.filters-box {
+  border-width: 2px;
+  border-color: #555;
+}
