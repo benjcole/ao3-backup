@@ -123,7 +123,9 @@
 
   <div class="blurb-local-bar">
     <div>
-      {% if work.on_ao3_to_read %}
+      {% if work.source_type == 'epub' %}
+      <span class="badge" title="Imported from EPUB{% if work.source_label %} ({{ work.source_label }}){% endif %}">📚 Imported EPUB</span>
+      {% elif work.on_ao3_to_read %}
       <span class="badge ao3-live" title="Present on your live AO3 Marked for Later list during last sync">On AO3 Marked for Later</span>
       {% else %}
       <span class="badge" title="Kept permanently in your local archive">Archived Locally</span>

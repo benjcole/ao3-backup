@@ -66,6 +66,7 @@ class WorkFilter:
     only_to_read_local: bool = False
     only_on_ao3_to_read: bool = False
     only_history: bool = False
+    source_type: str = ""  # "" (all), "ao3" (AO3 only), "epub" (Imported EPUBs only)
     complete: str = ""  # "" (all), "T" (complete only), "F" (WIP only)
     crossover: str = ""  # "" (all), "T" (crossovers >1 fandom), "F" (single fandom)
     words_from: int | None = None
@@ -111,6 +112,8 @@ CREATE TABLE IF NOT EXISTS works (
     workskin_css TEXT NOT NULL DEFAULT '',
     on_ao3_to_read INTEGER NOT NULL DEFAULT 1,
     ao3_last_visited_text TEXT NOT NULL DEFAULT '',
+    source_type TEXT NOT NULL DEFAULT 'ao3',
+    source_label TEXT NOT NULL DEFAULT '',
     first_synced_at TEXT NOT NULL DEFAULT '',
     last_synced_at TEXT NOT NULL DEFAULT ''
 );
@@ -265,6 +268,18 @@ class ArchiveDB:
         with self.connect() as conn:
             conn.executescript(SCHEMA_SQL)
             # Safe idempotent column migrations for existing databases
+            existing_work_cols = {
+                r["name"]
+                for r in conn.execute("PRAGMA table_info(works)").fetchall()
+            }
+            if "source_type" not in existing_work_cols:
+                conn.execute(
+                    "ALTER TABLE works ADD COLUMN source_type TEXT NOT NULL DEFAULT 'ao3'"
+                )
+            if "source_label" not in existing_work_cols:
+                conn.execute(
+                    "ALTER TABLE works ADD COLUMN source_label TEXT NOT NULL DEFAULT ''"
+                )
             existing_rs_cols = {
                 r["name"]
                 for r in conn.execute("PRAGMA table_info(reading_state)").fetchall()
@@ -431,15 +446,29 @@ class ArchiveDB:
 
         with self.connect() as conn:
             existing = conn.execute(
-                "SELECT work_id, first_synced_at, on_ao3_to_read, ao3_last_visited_text FROM works WHERE work_id = ?",
+                "SELECT work_id, first_synced_at, on_ao3_to_read, ao3_last_visited_text, source_type, source_label FROM works WHERE work_id = ?",
                 (work_id,),
             ).fetchone()
 
             first_synced = existing["first_synced_at"] if existing else now
+            source_type = (
+                str(work_data.get("source_type") or "")
+                or (existing["source_type"] if existing else "")
+                or "ao3"
+            )
+            source_label = (
+                str(work_data.get("source_label") or "")
+                if "source_label" in work_data
+                else (existing["source_label"] if existing else "")
+            )
             to_read_flag = (
-                int(on_ao3_to_read)
-                if on_ao3_to_read is not None
-                else (int(existing["on_ao3_to_read"]) if existing else 1)
+                0
+                if source_type != "ao3"
+                else (
+                    int(on_ao3_to_read)
+                    if on_ao3_to_read is not None
+                    else (int(existing["on_ao3_to_read"]) if existing else 1)
+                )
             )
             visited_text = (
                 ao3_last_visited_text
@@ -454,13 +483,15 @@ class ArchiveDB:
                     language, words, chapters_count, chapters_expected, is_complete, is_restricted,
                     published_at, updated_at, ao3_kudos, ao3_comments, ao3_bookmarks, ao3_hits,
                     summary_html, start_notes_html, end_notes_html, workskin_css,
-                    on_ao3_to_read, ao3_last_visited_text, first_synced_at, last_synced_at
+                    on_ao3_to_read, ao3_last_visited_text, source_type, source_label,
+                    first_synced_at, last_synced_at
                 ) VALUES (
                     ?, ?, ?, ?, ?, ?,
                     ?, ?, ?, ?, ?, ?,
                     ?, ?, ?, ?, ?, ?,
                     ?, ?, ?, ?,
-                    ?, ?, ?, ?
+                    ?, ?, ?, ?,
+                    ?, ?
                 )
                 ON CONFLICT(work_id) DO UPDATE SET
                     title = excluded.title,
@@ -489,6 +520,11 @@ class ArchiveDB:
                         WHEN excluded.ao3_last_visited_text != '' THEN excluded.ao3_last_visited_text
                         ELSE works.ao3_last_visited_text
                     END,
+                    source_type = excluded.source_type,
+                    source_label = CASE
+                        WHEN excluded.source_label != '' THEN excluded.source_label
+                        ELSE works.source_label
+                    END,
                     last_synced_at = excluded.last_synced_at
                 """,
                 (
@@ -516,6 +552,8 @@ class ArchiveDB:
                     work_data.get("workskin_css") or "",
                     to_read_flag,
                     visited_text,
+                    source_type,
+                    source_label,
                     first_synced,
                     now,
                 ),
@@ -678,6 +716,140 @@ class ArchiveDB:
 
             return "updated" if existing else "inserted"
 
+    def import_epub_work(
+        self,
+        work_data: dict[str, Any],
+        *,
+        update_if_exists: bool = True,
+    ) -> tuple[int, str]:
+        """
+        Save a parsed non-AO3 EPUB work in the dedicated 900,000,001+ ID range.
+        When update_if_exists=True and an imported work with the same title & author exists,
+        updates it in place while preserving reading progress and bookmarks.
+        """
+        imported_base = 900_000_000
+        title = (work_data.get("title") or "Imported Book").strip()
+        authors = work_data.get("authors") or [
+            {"author_name": "Unknown Author", "pseud_name": "Unknown Author"}
+        ]
+        authors_display = ", ".join(
+            (a.get("pseud_name") or a.get("author_name") or "Unknown Author")
+            for a in authors
+        )
+
+        target_id: int | None = None
+        with self.connect() as conn:
+            if update_if_exists:
+                match = conn.execute(
+                    """
+                    SELECT work_id FROM works
+                    WHERE source_type = 'epub'
+                      AND LOWER(title) = LOWER(?)
+                      AND LOWER(authors_display) = LOWER(?)
+                    ORDER BY work_id ASC LIMIT 1
+                    """,
+                    (title, authors_display),
+                ).fetchone()
+                if match:
+                    target_id = int(match["work_id"])
+
+            if target_id is None:
+                max_row = conn.execute(
+                    "SELECT COALESCE(MAX(work_id), ?) FROM works WHERE work_id >= ?",
+                    (imported_base, imported_base),
+                ).fetchone()
+                target_id = max(imported_base, int(max_row[0])) + 1
+
+        payload = dict(work_data)
+        payload["work_id"] = target_id
+        payload["source_type"] = "epub"
+        today = utc_now_iso()[:10]
+        if not payload.get("updated_at"):
+            payload["updated_at"] = payload.get("published_at") or today
+        action = self.upsert_work(payload, on_ao3_to_read=False)
+        return target_id, action
+
+    def update_imported_work_metadata(
+        self,
+        work_id: int,
+        *,
+        title: str,
+        author_name: str,
+        rating: str,
+        fandoms_csv: str,
+        freeforms_csv: str,
+        summary_text: str,
+        is_complete: bool = True,
+    ) -> bool:
+        """Edit metadata/tags for an imported EPUB work and rebuild its FTS5 search index."""
+        existing = self.get_work(int(work_id), include_chapters=True)
+        if not existing or existing.get("source_type") == "ao3":
+            return False
+
+        clean_title = title.strip() or existing["title"]
+        clean_authors = [
+            {"author_name": a.strip(), "pseud_name": a.strip()}
+            for a in author_name.split(",")
+            if a.strip()
+        ] or existing["authors"]
+        fandoms = [f.strip() for f in fandoms_csv.split(",") if f.strip()] or [
+            "Books & Literature (Imported)"
+        ]
+        freeforms = [t.strip() for t in freeforms_csv.split(",") if t.strip()]
+        clean_rating = rating.strip() or existing["rating"] or "Not Rated"
+
+        raw_sum = summary_text.strip()
+        if raw_sum and not raw_sum.lstrip().startswith("<"):
+            summary_html = "".join(
+                f"<p>{html.escape(p.strip())}</p>"
+                for p in re.split(r"\n\s*\n", raw_sum)
+                if p.strip()
+            )
+        else:
+            summary_html = raw_sum
+
+        updated_payload = {
+            "work_id": int(work_id),
+            "title": clean_title,
+            "authors": clean_authors,
+            "rating": clean_rating,
+            "tags": {
+                "rating": [clean_rating],
+                "warning": existing["tags"].get("warning") or ["No Archive Warnings Apply"],
+                "category": existing["tags"].get("category") or [],
+                "fandom": fandoms,
+                "relationship": existing["tags"].get("relationship") or [],
+                "character": existing["tags"].get("character") or [],
+                "freeform": freeforms,
+            },
+            "language": existing.get("language") or "English",
+            "series": existing.get("series") or [],
+            "words": existing["words"],
+            "chapters_count": existing["chapters_count"],
+            "chapters_expected": existing["chapters_count"] if is_complete else None,
+            "is_complete": is_complete,
+            "is_restricted": False,
+            "published_at": existing.get("published_at") or "",
+            "updated_at": existing.get("updated_at") or utc_now_iso()[:10],
+            "summary_html": summary_html,
+            "start_notes_html": existing.get("start_notes_html") or "",
+            "end_notes_html": existing.get("end_notes_html") or "",
+            "workskin_css": existing.get("workskin_css") or "",
+            "chapters": existing.get("chapters") or [],
+            "source_type": existing.get("source_type") or "epub",
+            "source_label": existing.get("source_label") or "",
+        }
+        self.upsert_work(updated_payload, on_ao3_to_read=False)
+        return True
+
+    def delete_work(self, work_id: int) -> bool:
+        """Permanently delete a work (used for removing an imported EPUB if desired)."""
+        wid = int(work_id)
+        with self.connect() as conn:
+            conn.execute("DELETE FROM works_fts WHERE work_id = ?", (wid,))
+            cur = conn.execute("DELETE FROM works WHERE work_id = ?", (wid,))
+            return cur.rowcount > 0
+
     def update_ao3_to_read_membership(
         self,
         active_to_read_ids: set[int],
@@ -688,7 +860,7 @@ class ArchiveDB:
         WITHOUT deleting any works that were removed on AO3.
         """
         with self.connect() as conn:
-            conn.execute("UPDATE works SET on_ao3_to_read = 0")
+            conn.execute("UPDATE works SET on_ao3_to_read = 0 WHERE source_type = 'ao3'")
             for wid in active_to_read_ids:
                 v_text = (visited_texts or {}).get(wid, "")
                 if v_text:
@@ -731,7 +903,7 @@ class ArchiveDB:
             rows = conn.execute(
                 f"""
                 SELECT work_id FROM works
-                WHERE is_complete = 0 {age_clause}
+                WHERE is_complete = 0 AND source_type = 'ao3' {age_clause}
                 ORDER BY last_synced_at ASC
                 LIMIT ?
                 """,
@@ -1028,6 +1200,11 @@ class ArchiveDB:
                 """
             )
 
+        if wf.source_type == "ao3":
+            clauses.append("w.source_type = 'ao3'")
+        elif wf.source_type == "epub":
+            clauses.append("w.source_type = 'epub'")
+
         if wf.complete == "T":
             clauses.append("w.is_complete = 1")
         elif wf.complete == "F":
@@ -1294,7 +1471,12 @@ class ArchiveDB:
             )
             wips_count = int(
                 conn.execute(
-                    "SELECT COUNT(*) FROM works WHERE is_complete = 0"
+                    "SELECT COUNT(*) FROM works WHERE is_complete = 0 AND source_type = 'ao3'"
+                ).fetchone()[0]
+            )
+            imported_count = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM works WHERE source_type != 'ao3'"
                 ).fetchone()[0]
             )
             last_sync = conn.execute(
@@ -1308,6 +1490,7 @@ class ArchiveDB:
                 "to_read_local": to_read_local,
                 "bookmarks_count": bookmarks_count,
                 "wips_count": wips_count,
+                "imported_count": imported_count,
                 "last_sync": dict(last_sync) if last_sync else None,
             }
 

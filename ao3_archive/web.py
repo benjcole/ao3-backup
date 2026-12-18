@@ -6,11 +6,23 @@ import json
 import mimetypes
 import re
 import traceback
+from dataclasses import dataclass
+from email.parser import BytesParser
+from email.policy import HTTP as EMAIL_HTTP_POLICY
 from http import HTTPStatus
 from http.cookies import SimpleCookie
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, unquote, urlencode
+
+MAX_UPLOAD_BYTES = 128 * 1024 * 1024  # 128 MB max upload payload
+
+
+@dataclass
+class UploadedFile:
+    filename: str
+    content_type: str
+    data: bytes
 
 
 mimetypes.add_type("font/woff2", ".woff2")
@@ -74,6 +86,7 @@ class Request:
                 pass
 
         self._form: MultiDict | None = None
+        self._files: dict[str, list[UploadedFile]] | None = None
         self._body: bytes | None = None
 
     @property
@@ -92,22 +105,71 @@ class Request:
                 length = int(self.environ.get("CONTENT_LENGTH") or "0")
             except ValueError:
                 length = 0
+            if length > MAX_UPLOAD_BYTES:
+                raise ValueError(
+                    f"Upload size ({length // (1024 * 1024)} MB) exceeds 128 MB limit."
+                )
             stream = self.environ.get("wsgi.input")
             self._body = stream.read(length) if (stream and length > 0) else b""
         return self._body
 
+    def _parse_body_fields(self) -> None:
+        if self._form is not None and self._files is not None:
+            return
+        raw_ctype = self.environ.get("CONTENT_TYPE") or ""
+        ctype_lower = raw_ctype.lower()
+        form_dict: dict[str, list[str]] = {}
+        files_dict: dict[str, list[UploadedFile]] = {}
+
+        if "application/x-www-form-urlencoded" in ctype_lower:
+            text = self.body.decode("utf-8", errors="replace")
+            form_dict = parse_qs(text, keep_blank_values=True, encoding="utf-8")
+        elif "multipart/form-data" in ctype_lower and self.body:
+            pseudo_msg = (
+                f"Content-Type: {raw_ctype}\r\nMIME-Version: 1.0\r\n\r\n".encode(
+                    "latin-1", errors="ignore"
+                )
+                + self.body
+            )
+            msg = BytesParser(policy=EMAIL_HTTP_POLICY).parsebytes(pseudo_msg)
+            if msg.is_multipart():
+                for part in msg.iter_parts():
+                    if part.get_content_disposition() != "form-data":
+                        continue
+                    field_name = part.get_param("name", header="content-disposition")
+                    if not field_name:
+                        continue
+                    filename = part.get_filename()
+                    payload = part.get_payload(decode=True) or b""
+                    if filename is not None:
+                        if filename.strip() or payload:
+                            files_dict.setdefault(str(field_name), []).append(
+                                UploadedFile(
+                                    filename=Path(str(filename)).name,
+                                    content_type=part.get_content_type()
+                                    or "application/octet-stream",
+                                    data=payload,
+                                )
+                            )
+                    else:
+                        charset = part.get_content_charset() or "utf-8"
+                        val = payload.decode(charset, errors="replace")
+                        form_dict.setdefault(str(field_name), []).append(val)
+
+        self._form = MultiDict(form_dict)
+        self._files = files_dict
+
     @property
     def form(self) -> MultiDict:
-        if self._form is None:
-            ctype = (self.environ.get("CONTENT_TYPE") or "").lower()
-            if "application/x-www-form-urlencoded" in ctype:
-                text = self.body.decode("utf-8", errors="replace")
-                self._form = MultiDict(
-                    parse_qs(text, keep_blank_values=True, encoding="utf-8")
-                )
-            else:
-                self._form = MultiDict({})
+        self._parse_body_fields()
+        assert self._form is not None
         return self._form
+
+    @property
+    def files(self) -> dict[str, list[UploadedFile]]:
+        self._parse_body_fields()
+        assert self._files is not None
+        return self._files
 
 
 class Response:

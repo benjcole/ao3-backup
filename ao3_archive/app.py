@@ -13,7 +13,8 @@ from urllib.parse import quote
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
 
-from ao3_archive.db import TAG_TYPES, ArchiveDB, WorkFilter
+from ao3_archive.db import TAG_TYPES, ArchiveDB, WorkFilter, strip_html_to_text
+from ao3_archive.epub_importer import EPUBImportError, parse_epub_bytes
 from ao3_archive.exporter import (
     generate_epub,
     generate_standalone_html,
@@ -241,6 +242,7 @@ def parse_work_filter_from_request(
         only_to_read_local=only_to_read_local,
         only_on_ao3_to_read=only_on_ao3_to_read,
         only_history=only_history,
+        source_type=args.get("source_type", "").strip(),
         complete=args.get("complete", ""),
         crossover=args.get("crossover", ""),
         words_from=_opt_int(args.get("words_from", "")),
@@ -277,6 +279,7 @@ def create_app(
     jinja_env.filters["ao3_date"] = format_ao3_date
     jinja_env.filters["num"] = format_number
     jinja_env.filters["safe_html"] = format_safe_prose_html
+    jinja_env.filters["plain_text"] = strip_html_to_text
     jinja_env.filters["raw_css"] = lambda s: Markup(s or "")
     jinja_env.filters["slug"] = work_filename_slug
     jinja_env.globals.update(
@@ -768,6 +771,136 @@ def create_app(
         is_rec = req.form.get("is_rec", "") in ("1", "true", "on")
         archive_db.save_bookmark(wid, notes=notes, bookmarker_tags=tags, is_rec=is_rec)
         return redirect_with_flash(f"/works/{wid}#bookmark-box", "Bookmark saved!")
+
+    @web.route("/works/<int:work_id>/edit-meta", methods=("POST",))
+    def work_edit_imported_meta(req: Request, work_id: str) -> Response:
+        wid = int(work_id)
+        ok = archive_db.update_imported_work_metadata(
+            wid,
+            title=req.form.get("title", ""),
+            author_name=req.form.get("author_name", ""),
+            rating=req.form.get("rating", "Not Rated"),
+            fandoms_csv=req.form.get("fandoms", ""),
+            freeforms_csv=req.form.get("freeforms", ""),
+            summary_text=req.form.get("summary_text", ""),
+            is_complete=req.form.get("is_complete", "1") == "1",
+        )
+        if not ok:
+            return redirect_with_flash(
+                f"/works/{wid}",
+                "Metadata editing is only available for imported EPUB books.",
+                kind="caution",
+            )
+        return redirect_with_flash(f"/works/{wid}", "Book metadata and tags updated!")
+
+    @web.route("/works/<int:work_id>/delete-imported", methods=("POST",))
+    def work_delete_imported(req: Request, work_id: str) -> Response:
+        wid = int(work_id)
+        work = archive_db.get_work(wid, include_chapters=False)
+        if not work or work.get("source_type") == "ao3":
+            return redirect_with_flash(
+                f"/works/{wid}",
+                "Only imported EPUB books can be deleted here (AO3 backups are retained permanently).",
+                kind="caution",
+            )
+        archive_db.delete_work(wid)
+        return redirect_with_flash(
+            "/import",
+            f"Deleted imported book '{work['title']}' from your archive.",
+        )
+
+    # ------------------------------------------------------------------
+    # EPUB Book Import Section (/import)
+    # ------------------------------------------------------------------
+    @web.route("/import")
+    def import_epub_dashboard(req: Request) -> Response:
+        wf = parse_work_filter_from_request(req)
+        wf.source_type = "epub"
+        imported_result = archive_db.search_works(wf)
+        top_fandoms = archive_db.get_top_fandoms(limit=35)
+        return render(
+            req,
+            "import_epub.html",
+            wf=wf,
+            result=imported_result,
+            top_fandoms=top_fandoms,
+        )
+
+    @web.route("/import/epub", methods=("POST",))
+    def import_epub_upload(req: Request) -> Response:
+        uploads = [
+            u
+            for u in req.files.get("epub_files", [])
+            if u.data and (u.filename or "").strip()
+        ]
+        if not uploads:
+            return redirect_with_flash(
+                "/import",
+                "Please select at least one .epub file to import.",
+                kind="caution",
+            )
+
+        override_fandom = req.form.get("fandom", "").strip()
+        override_rating = req.form.get("rating", "").strip()
+        extra_tags = req.form.get("extra_tags", "").strip()
+        source_note = req.form.get("source_label", "").strip()
+        update_existing = req.form.get("update_if_exists", "") in ("1", "true", "on")
+
+        imported_new = 0
+        imported_updated = 0
+        last_work_id: int | None = None
+        last_title = ""
+        last_ch = 0
+        last_words = 0
+        errors: list[str] = []
+
+        for up in uploads:
+            try:
+                parsed = parse_epub_bytes(
+                    up.data,
+                    filename=up.filename or "book.epub",
+                    override_fandom=override_fandom,
+                    override_rating=override_rating,
+                    extra_tags=extra_tags,
+                    source_label_override=source_note,
+                )
+                wid, action = archive_db.import_epub_work(
+                    parsed, update_if_exists=update_existing
+                )
+                last_work_id = wid
+                last_title = parsed["title"]
+                last_ch = parsed["chapters_count"]
+                last_words = parsed["words"]
+                if action == "inserted":
+                    imported_new += 1
+                else:
+                    imported_updated += 1
+            except EPUBImportError as exc:
+                errors.append(str(exc))
+            except Exception as exc:
+                errors.append(f"{up.filename}: {exc}")
+
+        total_ok = imported_new + imported_updated
+        if total_ok == 1 and not errors and last_work_id is not None:
+            verb = "Updated" if imported_updated else "Imported"
+            return redirect_with_flash(
+                f"/works/{last_work_id}?track=0",
+                f"{verb} '{last_title}' ({last_ch} chapters, {last_words:,} words) from EPUB!",
+            )
+
+        if total_ok > 0:
+            msg = f"Imported {total_ok} EPUB book(s) ({imported_new} new, {imported_updated} updated)."
+            if errors:
+                msg += f" {len(errors)} failed: {'; '.join(errors[:3])}"
+            return redirect_with_flash(
+                "/import", msg, kind="caution" if errors else "notice"
+            )
+
+        return redirect_with_flash(
+            "/import",
+            f"EPUB import failed: {'; '.join(errors[:3])}",
+            kind="caution",
+        )
 
     @web.route("/works/<int:work_id>/refresh", methods=("POST",))
     def work_refresh_from_ao3(req: Request, work_id: str) -> Response:

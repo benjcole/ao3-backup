@@ -75,11 +75,15 @@
       </a>
     </li>
 
+    {% if work.source_type != 'epub' %}
     <li>
       <form action="/works/{{ work.work_id }}/refresh" method="post">
         <button type="submit" title="Check live AO3 for updated chapters or metadata">Update from AO3</button>
       </form>
     </li>
+    {% else %}
+    <li><a href="#edit-imported-box">Edit Book Info</a></li>
+    {% endif %}
 
     <li>
       <form action="/works/{{ work.work_id }}/reset" method="post" onsubmit="if (!confirm('Remove this book from your reading history and reset all reading progress, kudos, and bookmarks? (The book itself stays saved on your server.)')) return false; window.__ao3SuppressProgressSave = true; return true;">
@@ -94,7 +98,9 @@
         <ul class="download-options">
           <li><a href="/downloads/{{ work.work_id }}/{{ file_slug }}.epub">EPUB</a></li>
           <li><a href="/downloads/{{ work.work_id }}/{{ file_slug }}.html">HTML</a></li>
+          {% if work.source_type != 'epub' %}
           <li><a href="{{ ao3_base_url }}/works/{{ work.work_id }}" target="_blank" rel="noopener">Live AO3 ↗</a></li>
+          {% endif %}
         </ul>
       </details>
     </li>
@@ -428,6 +434,58 @@
       </ul>
     </form>
   </details>
+
+  {% if work.source_type == 'epub' %}
+  <details id="edit-imported-box" class="panel-box" style="margin-top: 1.1em;">
+    <summary style="cursor: pointer; font-weight: bold;">
+      📚 Edit Imported EPUB Info &amp; Tags{% if work.source_label %} ({{ work.source_label }}){% endif %}
+    </summary>
+    <form class="ao3-form" action="/works/{{ work.work_id }}/edit-meta" method="post" style="margin-top: 0.9em;">
+      <div class="form-row">
+        <label for="em_title"><strong>Title</strong></label>
+        <input type="text" id="em_title" name="title" value="{{ work.title }}" required />
+      </div>
+      <div class="form-row">
+        <label for="em_author"><strong>Author(s)</strong></label>
+        <input type="text" id="em_author" name="author_name" value="{{ work.authors | map(attribute='pseud_name') | join(', ') }}" />
+      </div>
+      <div class="form-row">
+        <label for="em_rating"><strong>Rating</strong></label>
+        <select id="em_rating" name="rating">
+          {% for r in ['Not Rated', 'General Audiences', 'Teen And Up Audiences', 'Mature', 'Explicit'] %}
+          <option value="{{ r }}" {% if work.rating == r %}selected{% endif %}>{{ r }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-row">
+        <label for="em_fandoms"><strong>Fandom / Shelf</strong></label>
+        <input type="text" id="em_fandoms" name="fandoms" value="{{ work.tags.fandom | join(', ') }}" placeholder="e.g. Books &amp; Literature, Lord of the Mysteries" />
+      </div>
+      <div class="form-row">
+        <label for="em_tags"><strong>Additional Tags</strong></label>
+        <input type="text" id="em_tags" name="freeforms" value="{{ work.tags.freeform | join(', ') }}" placeholder="Comma-separated tags" />
+      </div>
+      <div class="form-row">
+        <label for="em_complete"><strong>Status</strong></label>
+        <select id="em_complete" name="is_complete">
+          <option value="1" {% if work.is_complete %}selected{% endif %}>Complete</option>
+          <option value="0" {% if not work.is_complete %}selected{% endif %}>Work in Progress</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label for="em_summary"><strong>Summary</strong></label>
+        <textarea id="em_summary" name="summary_text" rows="4">{{ work.summary_html | plain_text }}</textarea>
+      </div>
+      <ul class="actions">
+        <li><button class="btn btn-primary" type="submit">Save Metadata</button></li>
+      </ul>
+    </form>
+
+    <form action="/works/{{ work.work_id }}/delete-imported" method="post" style="margin-top: 1em; padding-top: 0.85em; border-top: 1px dashed var(--ao3-border);" onsubmit="return confirm('Permanently delete this imported EPUB book from your archive?');">
+      <button class="btn" type="submit">Delete Imported Book from Server</button>
+    </form>
+  </details>
+  {% endif %}
 </div>
 
 <script>

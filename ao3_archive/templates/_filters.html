@@ -117,6 +117,17 @@
     <!-- MORE OPTIONS -->
     <h4 class="heading">More Options</h4>
 
+    {% if archive_stats.imported_count > 0 or wf.source_type %}
+    <details class="filter-group" {% if wf.source_type %}open{% endif %}>
+      <summary><span>Book Source</span></summary>
+      <div class="radio-stack" style="margin-top: 0.35em;">
+        <label><input type="radio" name="source_type" value="" {% if not wf.source_type %}checked{% endif %} /> All books &amp; works</label>
+        <label><input type="radio" name="source_type" value="ao3" {% if wf.source_type == 'ao3' %}checked{% endif %} /> AO3 works only</label>
+        <label><input type="radio" name="source_type" value="epub" {% if wf.source_type == 'epub' %}checked{% endif %} /> Imported EPUBs only</label>
+      </div>
+    </details>
+    {% endif %}
+
     <details class="filter-group" {% if wf.crossover %}open{% endif %}>
       <summary><span>Crossovers</span></summary>
       <div class="radio-stack" style="margin-top: 0.35em;">

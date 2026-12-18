@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+{% block title %}Import EPUB Books - Archive of Our Own{% endblock %}
+{% block content %}
+<div class="page-heading-bar">
+  <div>
+    <h2 class="heading">Import EPUB Books</h2>
+    <p class="page-subheading">
+      Upload <code>.epub</code> novels, webnovels, or fanfics from any source — read them with your OpenDyslexic reader, site skins, full-text search, bookmarks, and cross-device scroll sync.
+    </p>
+  </div>
+</div>
+
+<div class="home-grid">
+  <!-- LEFT COLUMN: EPUB Upload Form -->
+  <div>
+    <form class="ao3-form" action="/import/epub" method="post" enctype="multipart/form-data">
+      <fieldset>
+        <legend>Upload EPUB File(s)</legend>
+
+        <div class="form-row">
+          <label for="epub_files"><strong>Select EPUB(s)</strong></label>
+          <div>
+            <input
+              type="file"
+              id="epub_files"
+              name="epub_files"
+              accept=".epub,application/epub+zip"
+              multiple
+              required
+              style="width: 100%; padding: 0.45em 0;"
+            />
+            <small style="color: var(--ao3-muted); display: block;">
+              Supports single or multiple <code>.epub</code> files at once (EPUB 2 &amp; EPUB 3, Calibre, WebToEpub, FanFicFare, FicHub, Standard Ebooks, and non-DRM novels).
+            </small>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <label for="imp_fandom"><strong>Fandom / Bookshelf</strong></label>
+          <div>
+            <input
+              type="text"
+              id="imp_fandom"
+              name="fandom"
+              list="import-fandom-list"
+              placeholder="Optional — auto-detected or 'Books &amp; Literature (Imported)'"
+            />
+            <datalist id="import-fandom-list">
+              <option value="Books &amp; Literature (Imported)"></option>
+              {% for f in top_fandoms %}
+              <option value="{{ f.name }}"></option>
+              {% endfor %}
+            </datalist>
+            <small style="color: var(--ao3-muted); display: block;">
+              Groups the imported book under <a href="/media">Fandoms</a> and sidebar filters (comma-separated for multiple).
+            </small>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <label for="imp_rating"><strong>Rating Override</strong></label>
+          <select id="imp_rating" name="rating">
+            <option value="">Auto-detect from EPUB (or Not Rated)</option>
+            <option value="General Audiences">General Audiences</option>
+            <option value="Teen And Up Audiences">Teen And Up Audiences</option>
+            <option value="Mature">Mature</option>
+            <option value="Explicit">Explicit</option>
+            <option value="Not Rated">Not Rated</option>
+          </select>
+        </div>
+
+        <div class="form-row">
+          <label for="imp_tags"><strong>Extra Tags</strong></label>
+          <input
+            type="text"
+            id="imp_tags"
+            name="extra_tags"
+            placeholder="Optional comma-separated tags (e.g. Fantasy, RoyalRoad, Favorite)"
+          />
+        </div>
+
+        <div class="form-row">
+          <label for="imp_source"><strong>Source Note</strong></label>
+          <input
+            type="text"
+            id="imp_source"
+            name="source_label"
+            placeholder="Optional (e.g. Novel, FanFiction.net, Wattpad) — defaults to filename"
+          />
+        </div>
+
+        <div class="form-row">
+          <span><strong>Duplicate Handling</strong></span>
+          <label style="cursor: pointer;">
+            <input type="checkbox" name="update_if_exists" value="1" checked />
+            Update existing imported book in place if Title &amp; Author match (preserves reading progress &amp; bookmarks)
+          </label>
+        </div>
+
+        <ul class="actions" style="margin-top: 0.9em;">
+          <li><button class="btn btn-primary" type="submit">Import EPUB into Library</button></li>
+        </ul>
+      </fieldset>
+    </form>
+  </div>
+
+  <!-- RIGHT COLUMN: Tips & Quick Stats -->
+  <div>
+    <div class="panel-box">
+      <h3 class="heading">How Imported Books Work</h3>
+      <ul style="padding-left: 1.2em; line-height: 1.85; font-size: 0.94rem;">
+        <li><strong>Full Reader Support:</strong> Chapters, TOC titles, summaries, and illustrations are extracted into your local SQLite database with full-text <code>FTS5</code> search.</li>
+        <li><strong>Safe from AO3 Sync:</strong> Imported books never trigger requests to AO3 and stay permanently alongside your AO3 library.</li>
+        <li><strong>Editable Anytime:</strong> Open any imported book and click <em>Edit Book Info</em> at the bottom to customize its title, author, fandoms, rating, tags, or summary.</li>
+        <li><strong>Ongoing Webnovels:</strong> Re-uploading a newer EPUB of the same book automatically adds the new chapters while keeping your scroll position and bookmarks intact.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<div style="margin-top: 1.5em;">
+  <div class="page-heading-bar">
+    <h2 class="heading">Your Imported EPUB Books ({{ result.total | num }})</h2>
+    {% if result.total > 0 %}
+    <a href="/works?source_type=epub">Filter &amp; Sort in Full Browse View →</a>
+    {% endif %}
+  </div>
+
+  {% include "_pagination.html" %}
+
+  {% if result.works %}
+  <ol class="work index group">
+    {% for work in result.works %}
+      {% include "_blurb.html" %}
+    {% endfor %}
+  </ol>
+  {% include "_pagination.html" %}
+  {% else %}
+  <div class="panel-box">
+    <p style="margin: 0;">No EPUB books imported yet — choose an <code>.epub</code> file above and click <strong>Import EPUB into Library</strong>.</p>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

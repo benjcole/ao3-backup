@@ -74,6 +74,7 @@
           <li><a href="/readings?show=to-read" class="{% if req.path.startswith('/readings') %}active{% endif %}">Marked for Later</a></li>
           <li><a href="/bookmarks" class="{% if req.path.startswith('/bookmarks') %}active{% endif %}">Bookmarks</a></li>
           <li><a href="/works/search" class="{% if req.path.startswith('/works/search') %}active{% endif %}">Search</a></li>
+          <li><a href="/import" class="{% if req.path.startswith('/import') %}active{% endif %}">Import EPUB</a></li>
           <li><a href="/sync" class="{% if req.path.startswith('/sync') or req.path.startswith('/settings') %}active{% endif %}">Sync &amp; Settings</a></li>
         </ul>
 
@@ -116,6 +117,7 @@
             <li><a href="/media">Fandoms Directory ({{ archive_stats.fandoms_count | num }})</a></li>
             <li><a href="/readings?show=to-read">Marked for Later ({{ archive_stats.to_read_local | num }})</a></li>
             <li><a href="/bookmarks">Saved Bookmarks ({{ archive_stats.bookmarks_count | num }})</a></li>
+            <li><a href="/import">Imported EPUB Books ({{ archive_stats.imported_count | num }})</a></li>
             <li><a href="/works/search">Advanced Work Search</a></li>
           </ul>
         </div>

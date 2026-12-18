@@ -43,7 +43,12 @@ Designed for lightweight, 24/7 headless operation inside an **Alpine Linux LXC c
 - **Full-Series Auto-Complete**: Click **Sync All Parts** / **Download All Parts of This Series** on any work or `/series/<id>` page to queue every missing part of an AO3 series into Catch-Up sync.
 - **Permanent Retention**: Marking a fic as read or removing it from Marked for Later on live AO3 never deletes it from your local archive.
 
-### 5. Full AO3 Browse, Filter, FTS5 Search, & Offline Backups
+### 5. Import Non-AO3 EPUB Books (`/import`)
+- **Universal EPUB 2 & EPUB 3 Importer**: Upload single or multiple `.epub` novels, webnovels, or fanfics from any source (Calibre, WebToEpub, FanFicFare, FicHub, RoyalRoad, Standard Ebooks, or non-DRM novels) via `/import`.
+- Extracts chapters, TOC headings (`nav.xhtml` & `toc.ncx`), Dublin Core metadata/subjects, and embedded illustrations into your local SQLite + `FTS5` full-text search library so imported books work with OpenDyslexic, all 6 site skins, cross-device mid-chapter scroll sync, bookmarks, and history reset.
+- **In-Place Updates & Editable Metadata**: Re-uploading a newer EPUB of the same Title + Author updates chapters in place while preserving your reading progress (and triggers **New Chapters Unread**). Imported books can also have their title, author, rating, fandoms, tags, and summary edited anytime right on the book page, and can be filtered via **Book Source** (`All` / `AO3 Only` / `Imported EPUBs Only`).
+
+### 6. Full AO3 Browse, Filter, FTS5 Search, & Offline Backups
 - Authentic AO3 2×2 required-tags icon grid, comma-separated tag links, Fandoms directory (`/media`), Tag/Author/Series pages, and Advanced Search (`/works/search`).
 - Right-hand **Sort and Filter** sidebar with **Include** and **Exclude** faceted tag counts (Ratings, Warnings, Categories, Fandoms, Characters, Relationships, Additional Tags), Crossovers, Completion Status, Word Count range, Date range, and **SQLite FTS5** full-text search across titles, tags, summaries, and full chapter prose.
 - Instant offline **EPUB 3** and **Standalone HTML** exports per work, plus a one-click **Download Full Archive Backup (`.sqlite3`)** snapshot button on `/sync`.
